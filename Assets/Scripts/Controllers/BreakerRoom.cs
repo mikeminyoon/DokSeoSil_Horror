@@ -1,5 +1,8 @@
 using System.Collections.Generic;
+using System.Text;
+using TMPro;
 using UnityEngine;
+using UnityEngine.EventSystems;
 using UnityEngine.UI;
 
 // 전기실 미니게임 (시스터 로케이션 브레이커 룸식) — 구현노트 §15.26~27, 기획서 §6
@@ -9,11 +12,26 @@ using UnityEngine.UI;
 //           방을 볼 땐 경비실처럼 시선이 마우스를 따라 살짝 움직임 (유저 11-27 — 양끝 회전은 불편해서 바꿈)
 //           패널은 패널 쪽(panelYaw ± panelOpenTolerance)을 보고 있을 때만 열림 → 윤석 쪽을 보는 중엔 못 엶 (유저 11-27)
 //   - 패널 올림 = 카메라가 브레이커 상자 앞으로(panelView) / 내림 = 방 전경(roomView)
-//   - 패널이 다 올라온 동안 브레이커 버튼을 꾹 누르고 있으면 수리 (holdTime초). 떼면 거기서 멈춤(진행은 남음)
+//   - 패널이 다 올라온 동안 "왼쪽 버튼을 누른 채 RESTART 위에 마우스가 있으면" 수리 (holdTime초) — 원작처럼:
+//     다른 데서 누르고 끌어와도 오르고, 누른 채 벗어나면 내려가고, 다시 올리면 또 오름 (유저 11-27)
+//     → 버튼 이벤트(누른 버튼만 기억)를 안 쓰고, 매 프레임 "왼쪽 버튼 눌림 + 지금 마우스 아래 브레이커"를 직접 확인
+//     퍼센트 글자: RESTART → 0%~99% (실시간) → 다 고치면 Complete
+//   - 마우스 아래가 아닌(안 누르고 있는) 브레이커는 패널을 열었든 닫았든 조금씩 깎임 (decayPerSecond %/초, 유저 11-27)
 //   - 브레이커 전부 수리해야 "나가기" 버튼이 켜짐 (유저: 전부 고쳐야 전기 돌아오고 나갈 수 있음)
 //   - 방은 어둡고, 가끔 스파크가 번쩍 → 그 순간에만 윤석이 보임 (지금은 뒤에 서 있기만 — 3일차판)
-// [2단계 — TODO] 4일차~: 위험도 게이지(수리 중 상승·패널 내리면 하락) / 윤석 4단계 접근 / 달래기(스페이스) /
-//   위험도 최대 + 마지막 단계에서 패널 내리면 즉사 (기획서 §6.3)
+// [2단계 — 4일차~ (구현노트 §15.28, 유저 결정 11-27)]
+//   - 위험도(0~100, 숨겨진 값): 브레이커 누르는 중 빠르게↑ / 패널 올려만 둬도↑ / 패널 내려도 천천히↑ (원작 DANGER LV 1 —
+//       유저 11-30 "A안, 원작처럼") → 내려가는 건 달래기(스페이스)뿐. 쉬는 동안에도 안심 못 함
+//   - 윤석 자리: 무대(0칸, 처음 위치) → approachPoints 1~N칸(N = 바로 앞). "따라오기" (유저 11-30 — 주사위는 너무 예측 불가):
+//       위험도마다 목표 칸이 정해짐 (칸 N개면 위험도 100/(N+1)마다 한 칸 — 5칸이면 17·33·50·67·83)
+//       moveInterval(± moveJitter)마다 목표 쪽으로 한 칸씩만 움직임 → "한 만큼 다가오고, 달랜 만큼 물러난다"
+//       한 칸씩 늦게 따라와서 정확한 위치는 스파크로 확인해야 함
+//       다가올 때마다 키득(가까울수록 큼) — 패널 올린 중에도 들림. 정확한 위치는 스파크 때만 보임
+//   - 달래기(스페이스, 원작 본본 음성 자리): 패널 내렸을 때만, 한 번에 -sootheAmount, 쿨 sootheCooldown
+//   - 즉사: ① 윤석이 바로 앞(N칸)인데 패널을 내림 ② 위험도 100이 stallLimit초 이어짐 (패널 상관없이 —
+//       A안에선 내려도 오르니까, 안 달래고 버티면 끝없이 멈춰 있는 상태가 생기는 걸 막음)
+//   - 3일차(yunseokActiveByNight 0): 서 있기만 (튜토리얼)
+//   - 위험도 표시: 원작 DANGER LV 블록 = "지금 오르는 정도"(내림 1 / 올림 2 / 수리 중 3), 100이면 빨갛게 깜빡. 막대(선택)는 원작엔 없음
 //
 // 창고런(StorageRun)이 Begin/End를 부름. 버튼 OnClick·EventTrigger는 연결 안 해도 됨 (코드가 붙임).
 public class BreakerRoom : MonoBehaviour
@@ -52,6 +70,10 @@ public class BreakerRoom : MonoBehaviour
     public Button exitButton;
     [Tooltip("브레이커 하나 수리에 누르고 있어야 하는 시간(초)")]
     public float holdTime = 3f;
+    [Tooltip("다 고친 브레이커 버튼 글자 (유저 11-27)")]
+    public string completeText = "Complete";
+    [Tooltip("누르고 있지 않은 브레이커 퍼센트가 깎이는 속도(%/초) — 패널을 열었든 닫았든. 0 = 안 깎임")]
+    public float decayPerSecond = 8f;
     public Color doneColor = new Color(0.35f, 1f, 0.45f);
 
     [Header("스파크 + 윤석 (1단계: 뒤에 서 있기만)")]
@@ -65,6 +87,56 @@ public class BreakerRoom : MonoBehaviour
     public float sparkFlashMax = 0.15f;
     [Range(0f, 1f)] public float doubleFlashChance = 0.4f;   // 두 번 연달아 번쩍일 확률
 
+    [Header("윤석 (2단계 — 위험도·접근·즉사)")]
+    [Tooltip("밤별: 0 = 서 있기만(3일차 튜토리얼), 1 = 위험도·접근·즉사. 인덱스 = 밤 숫자 ([0]은 안 쓰는 칸)")]
+    public int[] yunseokActiveByNight = { 0, 0, 0, 0, 1, 1 };
+    [Tooltip("테스트: 1 = 밤 상관없이 켜짐 / 0 = 서 있기만 / -1 = 밤대로(평소)")]
+    public int testYunseokOverride = -1;
+    [Tooltip("다가오는 자리 (먼 곳 → 바로 앞 순서). 무대(0칸) = 윤석의 처음 위치. 마지막 칸 = 바로 앞")]
+    public Transform[] approachPoints;
+    [Tooltip("위험도 오르는 속도(초당) — 브레이커 누르는 중. 인덱스 = 밤")]
+    public float[] riseHoldingByNight = { 0f, 0f, 0f, 0f, 7f, 10f };
+    [Tooltip("위험도 오르는 속도(초당) — 패널을 올려만 둠 (원작: 화면을 오래 올리면 잡힘)")]
+    public float[] riseIdleByNight = { 0f, 0f, 0f, 0f, 2f, 3f };
+    [Tooltip("위험도 오르는 속도(초당) — 패널 내려도 천천히 (원작 DANGER LV 1). 내리는 건 달래기(스페이스)뿐")]
+    public float[] riseClosedByNight = { 0f, 0f, 0f, 0f, 1f, 1.5f };
+    [Tooltip("윤석이 목표 칸 쪽으로 한 칸 움직이는 간격(초)")]
+    public float[] moveIntervalByNight = { 0f, 0f, 0f, 0f, 2.5f, 2f };
+    [Tooltip("간격 흔들림(초) — 매번 ±이만큼 랜덤 (0 = 딱 정해진 간격)")]
+    public float moveJitter = 0.5f;
+    [Tooltip("스파크 간격 배율 (클수록 드묾 — 5일차는 드묾)")]
+    public float[] sparkGapScaleByNight = { 0f, 1f, 1f, 1f, 1f, 1.6f };
+
+    [Header("달래기 (스페이스 — 원작 본본 음성 자리)")]
+    public KeyCode sootheKey = KeyCode.Space;
+    public float sootheAmount = 15f;
+    public float sootheCooldown = 1.5f;
+
+    [Header("즉사")]
+    [Tooltip("위험도 100이 이 시간(초) 이어지면 즉사 — 패널 상관없이 (오래 버티기·안 달래기 막기)")]
+    public float stallLimit = 3f;
+
+    [Header("위험도 표시 (비워도 됨)")]
+    [Tooltip("원작 DANGER LV 블록 — 지금 오르는 정도: 패널 내림 1칸 / 올림 2칸 / 수리 중 3칸. 위험도 100이면 빨갛게 깜빡")]
+    public Image[] dangerBlocks;
+    [Tooltip("위험도 막대(0~100, Image Type Filled). 원작엔 없는 정보(숨겨진 값) — 테스트용으로 써도 됨")]
+    public Image dangerFill;
+    public Color blockOnColor = new Color(0.85f, 0.45f, 0.1f);
+    public Color blockOffColor = new Color(0.15f, 0.15f, 0.15f);
+    public Color blockAlarmColor = new Color(1f, 0.15f, 0.1f);
+
+    [Header("패널 장식 (원작처럼 — 비워도 됨)")]
+    [Tooltip("브레이커마다 지도 위 아이콘 (순서 = 브레이커 순서) — 고장 동안 빙글빙글, 수리하면 사라짐")]
+    public RectTransform[] breakerIcons;
+    public float iconSpinSpeed = 180f;
+    [Tooltip("원작처럼 계속 바뀌는 숫자 열 (TextMeshPro)")]
+    public TMP_Text numberColumn;
+    public int numberLines = 20;
+    public float numberInterval = 0.12f;
+
+    [Header("소리")]
+    public YunseokSounds yunseokSounds;   // 비우면 자동으로 붙음 (임시 키득·달래기)
+
     [Header("상태 (확인용)")]
     public bool active = false;
     public bool panelUp = false;
@@ -72,6 +144,9 @@ public class BreakerRoom : MonoBehaviour
     [Tooltip("지금 시선 좌우 각도 — 플레이 중 패널을 바라보며 이 숫자를 적어뒀다가 Panel Yaw에 넣으면 됨")]
     public float currentGazeYaw = 0f;
     public bool facingPanel = false;      // 지금 패널 쪽을 보고 있나 (열 수 있나)
+    public bool yunseokActive = false;    // 이번 창고런에서 윤석이 깨어 있나 (4일차~)
+    public float danger = 0f;             // 위험도 0~100 (숨겨진 값)
+    public int stage = 0;                 // 윤석 자리 0 = 무대 ~ 마지막 = 바로 앞
 
     // 브레이커가 하나도 없으면(설정 실수) 바로 나갈 수 있게 — 갇히는 것보다 나음 (경고 로그)
     public bool AllRepaired => breakers == null || breakers.Length == 0 || repairedCount >= breakers.Length;
@@ -89,12 +164,36 @@ public class BreakerRoom : MonoBehaviour
     private bool[] done;
     private Image[] fills;
     private Color[] fillColors;
-    private BreakerHoldButton[] holds;
+    private TMP_Text[] labelsTmp;          // 버튼 글자 (RESTART ↔ 퍼센트) — TextMeshPro
+    private Text[] labelsUi;               // (옛 Text를 썼을 때)
+    private string[] labelOriginal;        // 원래 글자 (RESTART)
+    private int[] labelShown;              // 지금 보여주는 퍼센트 (-1 = 원래 글자) — 바뀔 때만 글자 갱신
+    // 마우스 아래 브레이커 찾기 (매 프레임 직접 확인 — 버튼 이벤트 대신)
+    private PointerEventData pointerData;
+    private readonly List<RaycastResult> rayHits = new List<RaycastResult>();
 
     private Renderer[] yunseokRenderers;
     private float sparkTimer = 0f;
     private float flashLeft = 0f;
     private int extraFlashes = 0;
+    private float sparkGapScale = 1f;
+
+    // 2단계 (윤석)
+    private Vector3 yunseokStartPos;
+    private Quaternion yunseokStartRot;
+    private bool hasStartPose = false;
+    private float moveTimer = 0f;
+    private float sootheTimer = 0f;
+    private float stallTimer = 0f;
+    private bool loggedStall = false;
+    private bool repairingNow = false;    // 이번 프레임에 브레이커를 수리 중인가 (위험도 빠르게↑)
+    private bool dead = false;
+    private bool leaving = false;         // 나가기 누름 (페이드 중 — 위험도·즉사 멈춤)
+    private JumpscareOverlay jumpscare;
+    private float numberTimer = 0f;
+    private readonly StringBuilder numberBuilder = new StringBuilder();
+
+    int FinalStage => (approachPoints != null) ? approachPoints.Length : 0;
 
     void Start()
     {
@@ -127,12 +226,17 @@ public class BreakerRoom : MonoBehaviour
         done = new bool[n];
         fills = new Image[n];
         fillColors = new Color[n];
-        holds = new BreakerHoldButton[n];
+        labelsTmp = new TMP_Text[n];
+        labelsUi = new Text[n];
+        labelOriginal = new string[n];
+        labelShown = new int[n];
         for (int i = 0; i < n; i++)
         {
             if (breakers[i] == null) continue;
-            holds[i] = breakers[i].GetComponent<BreakerHoldButton>();
-            if (holds[i] == null) holds[i] = breakers[i].gameObject.AddComponent<BreakerHoldButton>();
+            labelsTmp[i] = breakers[i].GetComponentInChildren<TMP_Text>(true);
+            if (labelsTmp[i] == null) labelsUi[i] = breakers[i].GetComponentInChildren<Text>(true);
+            labelOriginal[i] = labelsTmp[i] != null ? labelsTmp[i].text : (labelsUi[i] != null ? labelsUi[i].text : "");
+            labelShown[i] = -1;
 
             Transform f = FindChild(breakers[i].transform, "Fill");
             if (f != null) fills[i] = f.GetComponent<Image>();
@@ -149,7 +253,16 @@ public class BreakerRoom : MonoBehaviour
         }
 
         if (exitButton != null) exitButton.onClick.AddListener(OnExitClicked);
-        if (yunseok != null) yunseokRenderers = yunseok.GetComponentsInChildren<Renderer>(true);
+        if (yunseok != null)
+        {
+            yunseokRenderers = yunseok.GetComponentsInChildren<Renderer>(true);
+            yunseokStartPos = yunseok.transform.position;      // 무대(0칸) = 처음 서 있던 자리
+            yunseokStartRot = yunseok.transform.rotation;
+            hasStartPose = true;
+        }
+        if (yunseokSounds == null) yunseokSounds = GetComponent<YunseokSounds>();
+        if (yunseokSounds == null) yunseokSounds = gameObject.AddComponent<YunseokSounds>();
+        jumpscare = FindAnyObjectByType<JumpscareOverlay>();
 
         if (n == 0) Debug.LogWarning("전기실: 브레이커 버튼을 못 찾음 — Breakers 칸에 넣거나 이름을 Breaker1, Breaker2...로 (지금은 바로 나갈 수 있음)");
         if (exitButton == null) Debug.LogWarning("전기실: 나가기 버튼을 못 찾음 — Exit Button 칸에 넣어주세요 (못 나감!)");
@@ -177,19 +290,39 @@ public class BreakerRoom : MonoBehaviour
             done[i] = false;
             if (breakers[i] != null) breakers[i].interactable = true;
             if (fills[i] != null) { fills[i].fillAmount = 0f; fills[i].color = fillColors[i]; }
-            if (holds[i] != null) holds[i].Release();
+            labelShown[i] = -2;            // 강제로 한 번 갱신 (원래 글자로)
+            UpdateLabel(i);
         }
 
         // 페이드로 가려진 순간이라 바로 이동
         if (camT != null && roomView != null) camT.SetPositionAndRotation(roomView.position, roomView.rotation);
         wasInBottom = MouseInBottom();   // 들어오자마자 패널이 확 올라가지 않게 (아래에 있었으면 한 번 빼야 함)
 
-        sparkTimer = Random.Range(sparkGapMin, sparkGapMax);
+        // 윤석 (2단계)
+        yunseokActive = ComputeYunseokActive();
+        danger = 0f;
+        stage = 0;
+        moveTimer = 0f;
+        sootheTimer = 0f;
+        stallTimer = 0f;
+        loggedStall = false;
+        repairingNow = false;
+        dead = false;
+        leaving = false;
+        PlaceYunseok();
+        if (breakerIcons != null) foreach (var icon in breakerIcons) if (icon != null) icon.gameObject.SetActive(true);
+        if (yunseokActive && FinalStage == 0)
+            Debug.LogWarning("전기실: 윤석 접근 자리(Approach Points)가 비어 있음 — 다가오지 않고 '바로 앞에서 내리면 즉사'도 안 됨");
+
+        sparkGapScale = Mathf.Max(0.1f, NV(sparkGapScaleByNight));
+        sparkTimer = Random.Range(sparkGapMin, sparkGapMax) * sparkGapScale;
         flashLeft = 0f;
         extraFlashes = 0;
         SetSpark(false);
         ApplyPanel();
-        Debug.Log($"★ 전기실 — 브레이커 {progress.Length}개 수리 (마우스를 화면 아래로 = 패널 올림/내림, 버튼 꾹 누르기)");
+        UpdateDangerUI();
+        Debug.Log($"★ 전기실 — 브레이커 {progress.Length}개 수리 (마우스를 화면 아래로 = 패널 올림/내림, 버튼 꾹 누르기)"
+                  + (yunseokActive ? " / 윤석 깨어 있음 — 키득 소리 들리면 내리고 스페이스" : " / 윤석은 서 있기만 (3일차)"));
     }
 
     public void End()
@@ -197,12 +330,17 @@ public class BreakerRoom : MonoBehaviour
         active = false;
         panelUp = false;
         fullyIn = false;
+        danger = 0f;
+        stage = 0;
+        dead = false;
+        leaving = false;
+        PlaceYunseok();
+        if (yunseokSounds != null) yunseokSounds.StopAll();
         HideAll();
     }
 
     void HideAll()
     {
-        if (holds != null) foreach (var h in holds) if (h != null) h.Release();
         SetSpark(false);
         if (panelGroup != null)
         {
@@ -213,7 +351,18 @@ public class BreakerRoom : MonoBehaviour
 
     void Update()
     {
-        if (!active || camT == null) return;
+        if (!active || camT == null || dead || leaving) return;
+
+        // 윤석 깨어 있나 — 플레이 중에 Test Yunseok Override를 바꿔도 바로 반영 (테스트 편하게)
+        bool nowActive = ComputeYunseokActive();
+        if (nowActive != yunseokActive)
+        {
+            yunseokActive = nowActive;
+            danger = 0f;
+            stallTimer = 0f;
+            if (!nowActive) { stage = 0; PlaceYunseok(); }
+            Debug.Log(nowActive ? $"윤석 깨어남 (위험도·접근·즉사 켜짐 — {ValueNight()}일차 숫자)" : "윤석 서 있기만 (꺼짐)");
+        }
 
         // 방을 볼 때만 시선이 마우스를 따라감 (패널 올린 동안은 그대로 둠)
         if (!panelUp) UpdateGaze();
@@ -226,6 +375,12 @@ public class BreakerRoom : MonoBehaviour
             if (panelUp)
             {
                 panelUp = false;
+                // 즉사 ①: 윤석이 바로 앞에 와 있는데 패널을 내림 (눈앞에 서 있음)
+                if (yunseokActive && FinalStage > 0 && stage >= FinalStage)
+                {
+                    Kill("바로 앞에 와 있는데 패널을 내림");
+                    return;
+                }
             }
             else if (facingPanel)
             {
@@ -260,7 +415,155 @@ public class BreakerRoom : MonoBehaviour
         ApplyPanel();
         UpdateRepair();
         UpdateSpark();
-        // TODO(2단계): 위험도·윤석 접근·달래기·즉사
+        if (yunseokActive) UpdateYunseok();
+        if (dead) return;
+        UpdateDangerUI();
+        UpdateDecor();
+    }
+
+    // ===== 윤석 (2단계) =====
+    void UpdateYunseok()
+    {
+        float dt = Time.deltaTime;
+
+        // 위험도: 수리 중 빠르게↑ / 올려만 둬도 천천히↑ / 내리면 천천히↓
+        if (panelUp) danger += (repairingNow ? NV(riseHoldingByNight) : NV(riseIdleByNight)) * dt;
+        else danger += NV(riseClosedByNight) * dt;   // 원작처럼: 내려도 천천히 다가옴 (A안)
+
+        // 달래기 (패널 내렸을 때만)
+        if (sootheTimer > 0f) sootheTimer -= dt;
+        if (!panelUp && Input.GetKeyDown(sootheKey) && sootheTimer <= 0f)
+        {
+            danger -= sootheAmount;
+            sootheTimer = sootheCooldown;
+            if (yunseokSounds != null) yunseokSounds.PlaySoothe();
+            Debug.Log($"달래기 — 위험도 {Mathf.Max(0f, danger):F0}");
+            // TODO: 진짜 달래기 음성 (기획서 K4, Phase 8)
+        }
+        danger = Mathf.Clamp(danger, 0f, 100f);
+
+        // 따라오기: 간격마다 목표 칸 쪽으로 한 칸씩
+        moveTimer -= dt;
+        if (moveTimer <= 0f)
+        {
+            moveTimer = Mathf.Max(0.2f, NV(moveIntervalByNight) + Random.Range(-moveJitter, moveJitter));
+            int target = TargetStage();
+            if (stage < target) StepTo(stage + 1);
+            else if (stage > target) StepTo(stage - 1);
+        }
+
+        // 즉사 ②: 위험도 100이 너무 오래 이어짐 (패널 상관없이)
+        if (danger >= 100f)
+        {
+            if (!loggedStall)
+            {
+                loggedStall = true;
+                Debug.Log($"★★ 위험도 100! {stallLimit:F0}초 안에 패널 내리고 스페이스로 달래야 함");
+            }
+            stallTimer += dt;
+            if (stallTimer >= stallLimit) Kill(panelUp ? "위험도 100인데 패널을 너무 오래 올림" : "위험도 100인데 안 달램");
+        }
+        else
+        {
+            stallTimer = 0f;
+            loggedStall = false;
+        }
+    }
+
+    // 위험도에 맞는 목표 칸 (칸 N개면 위험도 100/(N+1)마다 한 칸)
+    int TargetStage()
+    {
+        int n = FinalStage;
+        if (n <= 0) return 0;
+        float step = 100f / (n + 1);
+        return Mathf.Clamp(Mathf.FloorToInt(danger / step), 0, n);
+    }
+
+    void StepTo(int newStage)
+    {
+        int final = FinalStage;
+        newStage = Mathf.Clamp(newStage, 0, final);
+        if (newStage == stage) return;
+        bool forward = newStage > stage;
+        stage = newStage;
+        PlaceYunseok();
+        if (forward && yunseokSounds != null) yunseokSounds.PlayGiggle(final > 0 ? (float)stage / final : 1f);
+        // TODO: 진짜 키득 소리 (기획서 K1, Phase 8)
+        Debug.Log(forward
+            ? $"윤석 다가옴 (키득) → {stage}/{final}칸{(stage >= final ? " — 바로 앞! 이때 패널 내리면 즉사" : "")}"
+            : $"윤석 물러남 → {stage}/{final}칸");
+    }
+
+    // 지금 칸 자리로 (0칸 = 처음 서 있던 무대)
+    void PlaceYunseok()
+    {
+        if (yunseok == null) return;
+        if (stage <= 0 || FinalStage == 0)
+        {
+            if (hasStartPose) yunseok.transform.SetPositionAndRotation(yunseokStartPos, yunseokStartRot);
+            return;
+        }
+        Transform pt = approachPoints[Mathf.Min(stage, FinalStage) - 1];
+        if (pt != null) yunseok.transform.SetPositionAndRotation(pt.position, pt.rotation);
+    }
+
+    void Kill(string reason)
+    {
+        dead = true;
+        Debug.Log($"☠☠☠ 윤석 즉사! ({reason}) 게임오버");
+        if (jumpscare != null) jumpscare.PlayGameOver();
+        if (GameManager.Instance != null) GameManager.Instance.GameOver("윤석");
+        // TODO: 윤석 점프스케어(웃으며 덮침) + 즉사 스팅 (기획서 J2·K5, Phase 8)
+    }
+
+    // 원작 DANGER LV: 지금 오르는 정도 (내림 1 / 올림 2 / 수리 중 3), 100이면 빨갛게 깜빡
+    void UpdateDangerUI()
+    {
+        if (dangerFill != null) dangerFill.fillAmount = yunseokActive ? danger / 100f : 0f;
+        if (dangerBlocks == null || dangerBlocks.Length == 0) return;
+
+        int level = !yunseokActive ? 0 : (!panelUp ? 1 : (repairingNow ? 3 : 2));
+        bool alarm = yunseokActive && danger >= 100f;
+        bool flashOn = alarm && Mathf.Repeat(Time.time, 0.4f) < 0.2f;
+        for (int i = 0; i < dangerBlocks.Length; i++)
+        {
+            if (dangerBlocks[i] == null) continue;
+            Color c = alarm ? (flashOn ? blockAlarmColor : blockOffColor)
+                            : (i < level ? blockOnColor : blockOffColor);
+            dangerBlocks[i].color = c;
+        }
+    }
+
+    // 원작 장식: 고장 난 브레이커 아이콘은 빙글빙글(수리하면 사라짐) + 계속 바뀌는 숫자 열
+    void UpdateDecor()
+    {
+        if (breakerIcons != null)
+        {
+            for (int i = 0; i < breakerIcons.Length; i++)
+            {
+                var icon = breakerIcons[i];
+                if (icon == null) continue;
+                bool broken = done == null || i >= done.Length || !done[i];
+                if (icon.gameObject.activeSelf != broken) icon.gameObject.SetActive(broken);
+                if (broken) icon.Rotate(0f, 0f, -iconSpinSpeed * Time.deltaTime);
+            }
+        }
+
+        if (numberColumn != null)
+        {
+            numberTimer -= Time.deltaTime;
+            if (numberTimer <= 0f)
+            {
+                numberTimer = Mathf.Max(0.03f, numberInterval);
+                numberBuilder.Clear();
+                for (int i = 0; i < numberLines; i++)
+                {
+                    if (i > 0) numberBuilder.Append('\n');
+                    numberBuilder.Append(Random.Range(1000, 60000));
+                }
+                numberColumn.text = numberBuilder.ToString();
+            }
+        }
     }
 
     // 경비실처럼: 마우스 위치(화면 가운데 = 0, 끝 = ±1)에 따라 시선이 살짝 따라감
@@ -283,33 +586,101 @@ public class BreakerRoom : MonoBehaviour
             panelGroup.interactable = fullyIn;
             panelGroup.blocksRaycasts = fullyIn;
         }
-        if (!fullyIn && holds != null)
-            foreach (var h in holds) if (h != null) h.Release();
         if (exitButton != null) exitButton.interactable = AllRepaired;
     }
 
     void UpdateRepair()
     {
-        if (!fullyIn) return;
+        repairingNow = false;
+        float dt = Time.deltaTime;
+        // 원작처럼: 왼쪽 버튼을 누른 채 마우스가 올라가 있는 브레이커만 오름 (어디서 눌렀든 상관없음)
+        int pressedOn = (fullyIn && Input.GetMouseButton(0)) ? BreakerUnderMouse() : -1;
         for (int i = 0; i < progress.Length; i++)
         {
-            if (done[i] || holds[i] == null || !holds[i].IsHeld) continue;
+            if (done[i]) continue;
 
-            progress[i] += Time.deltaTime / Mathf.Max(0.1f, holdTime);
+            bool held = (i == pressedOn);
+            if (held)
+            {
+                repairingNow = true;
+                progress[i] += dt / Mathf.Max(0.1f, holdTime);
+            }
+            else if (progress[i] > 0f && decayPerSecond > 0f)
+            {
+                // 마우스 아래가 아님(또는 안 누름) → 패널을 열었든 닫았든 조금씩 깎임
+                progress[i] = Mathf.Max(0f, progress[i] - decayPerSecond / 100f * dt);
+            }
+
             if (fills[i] != null) fills[i].fillAmount = Mathf.Clamp01(progress[i]);
 
             if (progress[i] >= 1f)
             {
+                progress[i] = 1f;
                 done[i] = true;
                 repairedCount++;
-                holds[i].Release();
                 if (breakers[i] != null) breakers[i].interactable = false;
                 if (fills[i] != null) fills[i].color = doneColor;
                 Debug.Log($"★ 브레이커 수리 ({repairedCount}/{progress.Length}) — {breakers[i].name}");
                 // TODO: 브레이커 켜지는 소리 (기획서 K3, Phase 8)
                 if (AllRepaired) Debug.Log("★★ 브레이커 전부 수리 — 나가기 버튼 켜짐");
             }
+            UpdateLabel(i);
         }
+    }
+
+    // 지금 마우스 아래(맨 위에 맞은 UI)가 어느 브레이커인가 (-1 = 없음). 클릭 판정과 같은 방식(EventSystem 레이캐스트)이라
+    // 패널이 다 안 올라와서 막혀 있으면(blocksRaycasts 꺼짐) 자연히 안 맞음
+    int BreakerUnderMouse()
+    {
+        var es = EventSystem.current;
+        if (es == null || breakers == null) return -1;
+        if (pointerData == null) pointerData = new PointerEventData(es);
+        pointerData.position = Input.mousePosition;
+        rayHits.Clear();
+        es.RaycastAll(pointerData, rayHits);
+        if (rayHits.Count == 0) return -1;
+
+        Transform top = rayHits[0].gameObject.transform;   // 가장 앞에 맞은 것 (가려진 버튼은 안 침)
+        for (int i = 0; i < breakers.Length; i++)
+            if (breakers[i] != null && (top == breakers[i].transform || top.IsChildOf(breakers[i].transform)))
+                return i;
+        return -1;
+    }
+
+    // 버튼 글자: 0%면 원래 글자(RESTART) / 진행 중이면 퍼센트 / 다 고치면 completeText(Complete, 버튼은 흐려짐) — 바뀔 때만 갱신
+    void UpdateLabel(int i)
+    {
+        if (labelShown == null || i >= labelShown.Length) return;
+        const int Complete = -3;
+        int show = done[i] ? Complete
+                 : (progress[i] <= 0f) ? -1
+                 : Mathf.Clamp(Mathf.FloorToInt(progress[i] * 100f), 0, 99);
+        if (show == labelShown[i]) return;
+        labelShown[i] = show;
+        string txt = (show == Complete) ? completeText : (show < 0) ? labelOriginal[i] : $"{show}%";
+        if (labelsTmp[i] != null) labelsTmp[i].text = txt;
+        else if (labelsUi[i] != null) labelsUi[i].text = txt;
+    }
+
+    // 밤별 값 꺼내기 — 테스트로 강제로 깨웠는데 그 밤 칸이 0이면(3일차 등) 첫 활성 밤(4일차) 숫자로
+    //   (11-27: 3일차에 Override 1로 깨웠더니 위험도 오르는 속도가 0이라 윤석이 안 왔음)
+    int ValueNight()
+    {
+        if (testYunseokOverride > 0 && GameManager.ByNight(yunseokActiveByNight) <= 0 && yunseokActiveByNight != null)
+            for (int i = 1; i < yunseokActiveByNight.Length; i++)
+                if (yunseokActiveByNight[i] > 0) return i;
+        return GameManager.Night;
+    }
+
+    float NV(float[] arr)
+    {
+        if (arr == null || arr.Length == 0) return 0f;
+        return arr[Mathf.Clamp(ValueNight(), 0, arr.Length - 1)];
+    }
+
+    bool ComputeYunseokActive()
+    {
+        return (testYunseokOverride >= 0) ? testYunseokOverride > 0 : GameManager.ByNight(yunseokActiveByNight) > 0;
     }
 
     // 스파크: 가끔 번쩍(가끔 두 번 연달아) — 그 순간에만 윤석이 보임
@@ -328,7 +699,7 @@ public class BreakerRoom : MonoBehaviour
                 }
                 else
                 {
-                    sparkTimer = Random.Range(sparkGapMin, sparkGapMax);
+                    sparkTimer = Random.Range(sparkGapMin, sparkGapMax) * sparkGapScale;
                     extraFlashes = (Random.value < doubleFlashChance) ? 1 : 0;
                 }
             }
@@ -354,8 +725,9 @@ public class BreakerRoom : MonoBehaviour
 
     void OnExitClicked()
     {
-        if (!active || !AllRepaired) return;
-        if (owner != null) owner.RequestExit();
+        if (!active || !AllRepaired || dead || leaving) return;
+        leaving = true;                                   // 페이드 동안 위험도·즉사 멈춤
+        if (owner == null || !owner.RequestExit()) leaving = false;
     }
 
     bool MouseInBottom()

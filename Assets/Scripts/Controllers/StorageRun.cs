@@ -75,6 +75,19 @@ public class StorageRun : MonoBehaviour
         if (breakerRoom == null) breakerRoom = FindAnyObjectByType<BreakerRoom>();
 
         if (enterButton != null) enterButton.onClick.AddListener(EnterPassage);
+
+        // 통로 그룹 = "들어가기 버튼이 들어 있는" Canvas Group이어야 함. 다른 그룹(예: 전기실 나가기 쪽)이 들어 있으면 바로잡음
+        //   (11-27: 복사한 캔버스라 이름이 같아서 전기실 나가기 그룹이 들어가 있었음 → 전기실에서 나가기 버튼이 숨겨져 안 눌림)
+        if (enterButton != null)
+        {
+            var own = enterButton.GetComponentInParent<CanvasGroup>(true);
+            if (own != null && (passageGroup == null || !enterButton.transform.IsChildOf(passageGroup.transform)))
+            {
+                if (passageGroup != null)
+                    Debug.LogWarning($"창고런: Passage Group에 \"{passageGroup.name}\"(들어가기 버튼이 없는 그룹)이 들어 있어서 \"{own.name}\"으로 바꿔 씀 — Inspector에서도 고쳐주세요");
+                passageGroup = own;
+            }
+        }
         fade = ScreenOverlayFactory.CreateBlack("StorageRunFade (자동 생성)", 120);   // 점프스케어·암전 덮개(110)보다 위
         ShowPassage(false);
 
@@ -134,12 +147,14 @@ public class StorageRun : MonoBehaviour
     }
 
     // ===== 나가기 (전기실 나가기 버튼 → BreakerRoom이 부름) =====
-    public void RequestExit()
+    // 받아들였으면 true (BreakerRoom이 페이드 동안 위험도·즉사를 멈추는 데 씀)
+    public bool RequestExit()
     {
-        if (!inRun || Busy) return;
-        if (breakerRoom == null || !breakerRoom.AllRepaired) return;
+        if (!inRun || Busy) return false;
+        if (breakerRoom == null || !breakerRoom.AllRepaired) return false;
         Debug.Log("★ 전기실에서 나감...");
         StartFade(DoReturn);
+        return true;
     }
 
     void DoReturn()
