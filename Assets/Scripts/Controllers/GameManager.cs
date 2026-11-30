@@ -36,7 +36,7 @@ public class GameManager : MonoBehaviour
     }
 
     [Header("밤 설정")]
-    public int currentNight = 1;           // 지금 몇 밤 (수동, 나중에 저장 시스템으로) — 테스트할 밤은 여기서만 바꿈
+    public int currentNight = 1;           // 지금 몇 밤 — Main을 바로 플레이(테스트)할 땐 여기 값. Title에서 들어오면 저장된 밤으로 덮어씀(GameSession)
     public float nightDuration = 390f;     // 밤 길이 (6분 30초)
     public float firstNightDuration = 240f; // 1일차는 짧게 (~4분)
 
@@ -54,6 +54,14 @@ public class GameManager : MonoBehaviour
     void Awake()
     {
         Instance = this;
+
+        // 밤 진행 (구현노트 §15.30): Title·이전 밤에서 넘어왔으면 그 밤 번호 사용
+        //   Main을 바로 플레이(테스트)하면 PendingNight = 0 → Inspector의 currentNight 그대로
+        //   Awake에서 하는 이유: 다른 스크립트 Start가 GameManager.Night를 읽기 전에 정해져 있어야 함
+        if (GameSession.PendingNight > 0) currentNight = GameSession.PendingNight;
+        Time.timeScale = 1f;   // 멈춘 채(6시·게임오버 화면) 씬이 바뀌었을 수 있음 — timeScale은 씬이 바뀌어도 남음
+        if (GetComponent<NightFlow>() == null && FindAnyObjectByType<NightFlow>() == null)
+            gameObject.AddComponent<NightFlow>();   // 밤 시작 카드·6시·게임오버 화면 (없으면 자동)
 
         // 상태 표시는 밤 시작 때 항상 초기화 — Inspector에서 체크된 채 씬에 저장돼도 시작하자마자 "6시"가 되지 않게
         // (2026-11-26: isNightOver가 체크된 채 저장돼 있었음 → Hour가 처음부터 6 → 현우 즉시 퇴장·연호 흉포 고정 위험)
@@ -103,8 +111,7 @@ public class GameManager : MonoBehaviour
         gameHour = 6;
         gameMinute = 0;
         Debug.Log($"=== 밤 {currentNight} 생존! 6 AM ===");
-        // TODO: 다음 밤으로 (저장 시스템 — 나중)
-        // TODO: 클리어 연출
+        // 6시 화면·저장·다음 밤은 NightFlow가 isNightOver를 보고 처리
     }
 
     // 시계 건너뛰기 — 창고런 복귀 때 (기획서: 창고런 동안 밤 시계 정지 → 복귀 시 30초 점프, 구현노트 §15.26)
@@ -120,8 +127,9 @@ public class GameManager : MonoBehaviour
     public void GameOver(string cause)
     {
         if (isGameOver) return;
+        if (isNightOver) { Debug.Log($"게임오버({cause}) 무시 — 이미 6시 생존"); return; }   // 6시가 먼저 = 생존
         isGameOver = true;
         Debug.Log($"=== 게임오버: {cause} (밤 {currentNight}) ===");
-        // TODO: 게임오버 연출 / 재시작
+        // 게임오버 화면 → 타이틀은 NightFlow가 isGameOver를 보고 처리
     }
 }

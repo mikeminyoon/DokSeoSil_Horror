@@ -43,7 +43,7 @@
 - "간 줄 알았는데 사실 있었다" 류의 **심리전·불확실성을 매우 중시.** 플레이어 친화적 장치(예: 연호 도착 시 CCTV 강제 다운)는 "너무 친절하다"며 거절함.
 - 직접 플레이해보고 수치를 조정함(예: 연호 창문앞 시간 6초 → 약 12초). 씬의 Inspector 값이 문서 값과 다르면 의도된 조정일 수 있으니 바로 되돌리지 말 것.
 - 짧고 집중된 세션을 선호. 논리적 milestone에서 끝내고 git commit.
-- **에디터 세팅(Inspector 값, 노드 배치, roomFeeds 순서 등)은 코드에 없어서 웹 Claude가 반복해서 되물었고 유저가 답답해했다.** → Claude Code는 `Assets/Scenes/Main.unity`(YAML)를 직접 grep해서 확인할 것. 참조 필드가 비었는지(`{fileID: 0}` 또는 줄 자체가 없음), 버튼 OnClick이 뭘 부르는지(`m_MethodName`) 다 씬 파일에 있음.
+- **에디터 세팅(Inspector 값, 노드 배치, roomFeeds 순서 등)은 코드에 없어서 웹 Claude가 반복해서 되물었고 유저가 답답해했다.** → Claude Code는 `Assets/Scenes/MainGame.unity`(YAML, 11-30에 Main → MainGame으로 이름 바뀜)를 직접 grep해서 확인할 것. 참조 필드가 비었는지(`{fileID: 0}` 또는 줄 자체가 없음), 버튼 OnClick이 뭘 부르는지(`m_MethodName`) 다 씬 파일에 있음.
 
 ---
 
@@ -167,7 +167,7 @@ ViewController 100 → CCTV 200 → Panel 300. (GameManager는 기본 순서지�
 
 ### 4.7 GameManager.cs — COMPLETE 기초
 - static Instance(Awake). **`public static int Night`** — 모든 스크립트가 밤 숫자를 여기서 읽음(GameManager 없으면 1).
-- `currentNight`(수동 — ⭐나중 저장 시스템/자동화 PENDING). 씬 값 nightDuration **500s** / firstNightDuration **380s**(유저 조정 — 코드 기본 390/240). `isNightOver`/`isGameOver`는 Awake에서 항상 false로 초기화(체크된 채 씬에 저장된 적 있음 → 시작부터 6시 판정 위험).
+- `currentNight` — MainGame을 바로 플레이하면 Inspector 값, Menu에서 들어오면 저장된 밤으로 덮어씀(`GameSession.PendingNight`, Awake). Awake에서 `Time.timeScale = 1` + `NightFlow` 없으면 자동으로 붙임. 6시 이후 `GameOver`는 무시(§15.30). 씬 값 nightDuration **500s** / firstNightDuration **380s**(유저 조정 — 코드 기본 390/240). `isNightOver`/`isGameOver`는 Awake에서 항상 false로 초기화(체크된 채 씬에 저장된 적 있음 → 시작부터 6시 판정 위험).
 - gameHour/gameMinute 계산(12시→6시). 6시 → NightClear. GameOver(cause)(isGameOver 시 Update 정지 = 타이머·시계 멈춤).
 - 예전엔 GameManager가 귀신 필드에 밤을 넣어주는 방식이었으나 Start 실행 순서 문제로 **제거**(구현노트 §15.8). 귀신 참조 필드도 없음.
 - **주의:** 게임오버 시 귀신들은 안 멈춤(점프스케어 오버레이가 화면 덮어서 무관, 씬 전환 예정).
@@ -330,7 +330,7 @@ move_counter > 임계값 → 행동 굴림
 - **2단계 = 윤석 (구현, 구현노트 §15.28):** `yunseokActiveByNight` {0,0,0,0,1,1}(3일차 = 서 있기만, `testYunseokOverride`). **위험도(0~100, 숨겨진 값)**: 수리 중 `riseHolding` 7/10 · 올려만 둠 `riseIdle` 2/3 · **패널 내려도 `riseClosed` 1/1.5로 천천히 오름**(초당, 밤별 4/5 — 원작 DANGER LV 1, 유저 11-30 "A안 원작처럼") → **내려가는 건 달래기뿐**. **윤석 자리**: 무대(0칸 = 처음 위치) → `approachPoints` 1~N(N = 바로 앞), **따라오기**(유저 11-30 — 주사위는 너무 예측 불가): 위험도마다 목표 칸(칸 N개면 100/(N+1)마다 한 칸 — 5칸이면 17·33·50·67·83), `moveInterval` 2.5/2초(± `moveJitter` 0.5)마다 목표 쪽으로 한 칸씩 → "한 만큼 다가오고 달랜 만큼 물러남", 한 칸씩 늦어서 위치는 스파크로 확인. 다가올 때 키득(가까울수록 큼, `YunseokSounds` 임시). **달래기** 스페이스(패널 내렸을 때만) −15, 쿨 1.5초. **즉사** ① 바로 앞(N칸)인데 패널 내림 ② 위험도 100이 `stallLimit` 3초 이어짐(**패널 상관없이** — A안에선 내려도 오르니 안 달래고 버티면 끝없이 멈춘 상태가 생겨서) → GameOver("윤석"). DANGER LV 100 경고 깜빡도 패널 상관없이. 스파크 간격 5일차 ×1.6(드묾).
 - **브레이커 글자·깎임(유저 11-27):** 꾹 누르는 동안 버튼 글자 RESTART → 퍼센트(0~99%)로 올라감(버튼 자식 TMP 자동, 다 고치면 `completeText` "Complete" + 흐림). 누르고 있지 않으면 패널 열림·닫힘 상관없이 `decayPerSecond` 8%/초로 깎이고 글자도 실시간으로 내려감. 윤석 깨어 있음은 매 프레임 확인(`Test Yunseok Override`를 플레이 중 바꿔도 바로 반영). 테스트로 3일차에 강제로 깨우면 밤별 값은 첫 활성 밤(4일차) 숫자를 씀(`ValueNight`). ⚠️ StorageRun `Passage Group`은 **들어가기 버튼이 든 관리실 쪽 그룹**이어야 함 — 전기실 나가기 그룹을 넣으면 나가기가 숨겨짐(11-27 실제로 겪음, 지금은 코드가 자동으로 바로잡고 경고).
 - **패널 UI 훅(비워도 됨, 원작 SL 패널처럼):** `dangerBlocks`(원작 DANGER LV = 지금 오르는 정도: 내림 1 / 올림 2 / 수리 중 3, 100이면 빨갛게 깜빡) / `dangerFill`(0~100 막대 — 원작엔 없음, 테스트용) / `breakerIcons`(지도 위 아이콘, 고장 동안 빙글, 수리하면 사라짐) / `numberColumn`(계속 바뀌는 숫자 열 TMP). CRT 느낌·모니터 틀은 Phase 8.
-- **씬:** Main.unity 안 회색 박스(새 씬 X — 씬을 바꾸면 관리실 상태가 날아감). StorageRun은 씬에 직접 붙여야 함.
+- **씬:** MainGame.unity 안 회색 박스(새 씬 X — 씬을 바꾸면 관리실 상태가 날아감). StorageRun은 씬에 직접 붙여야 함.
 - **테스트:** 플레이 중 StorageRun 컴포넌트 ⋮ → "테스트: 지금 정전 내기".
 
 ---
@@ -374,6 +374,7 @@ move_counter > 임계값 → 행동 굴림
 ### 시스템 (등뼈)
 8. ~~창고런 = 전기실(윤석)만~~ → **완료**(1단계 54b79e8, 2단계 146037f, 유저 테스트 OK — 4.19, 구현노트 §15.26~29). 전기실 모델(주름관·큰 장비·빨간 램프 패널·천장 등)도 들어감.
    - **⭐ 남은 것 = 태블릿 UI 추가**(유저 11-30 — 할 일 목록에 적어두라고 함): 전기실 브레이커 패널 화면을 태블릿 UI로(원작 SL 패널처럼). `BreakerRoom`의 UI 훅(`dangerBlocks`·`dangerFill`·`breakerIcons`·`numberColumn`)에 연결 + 브레이커 버튼 초록(Pressed) 색을 우리 코드가 직접 칠하기(§15.28 — 유니티 버튼 색이 누른 채 나갔다 오면 꺼지는 문제).
+   - **⭐ 창고런 환풍구 모델링**(유저 11-30 — 할 일 목록에): 후면(zone 3) 창고 통로 환풍구를 Blender로. **창고에 갈 수 있을 때만 열려 있는 모델** — 평소엔 닫힘, 정전 중 통로 "들어가기" 버튼이 보이는 조건(`StorageRun`)일 때만 열림. 뚜껑(덮개)을 따로 떼어 만들어야 열고 닫기 가능.
    - 그 밖엔 Phase 8(윤석 점프스케어 애니·진짜 키득/달래기 소리·램프 Bloom/빨간 조명)과 밸런스 숫자뿐.
 9. ~~환기 에러~~ → 완료(4.14). 김욱·준영 원인, 연호 흉포, 경보까지 연결됨.
 
@@ -382,7 +383,7 @@ move_counter > 임계값 → 행동 굴림
 11-1. ~~연호 원작식 재설계~~ → **코드 완료, 유저 씬 작업·플레이 테스트 대기**(4.11, §15.24). 씬: 공부방1·화장실·창고 서 있을 자리 3개 만들어 `rooms[0/3/6].standPoint`에 연결. 볼 것: 빼꼼 2.5초가 손에 맞는지, 종 횟수, 임시 소리 볼륨, 공부방1↔2 문.
 
 ### 밤 진행 / 저장
-11. **currentNight 자동화 + 저장(PlayerPrefs)** — 유저: "기능 다 만들고 마지막에."
+11. **밤 진행 구조 — 코드 완료(11-30), 유저 씬 작업·테스트 대기**(구현노트 §15.30): `GameSession`(저장·씬 이동, static) / `TitleMenu`(Menu 씬 — 버튼 → 노이즈 → 유저가 만든 밤 카드 `LoadingGruop` → Loading) / `LoadingScreen`(Loading 씬 — MainGame 미리 불러오기) / `NightFlow`(MainGame 시작 밝아짐·6시·게임오버·엔딩, GameManager 오브젝트) / `MenuUI`(임시 화면 도구). 6시 생존 → Menu 카드 모드 → Loading → 다음 밤. 밤마다 MainGame을 새로 불러옴. 죽음 → 자동 타이틀, 6시 → 바로 다음 밤, 엔딩 = 임시 사진, ESC = 종료. **MainGame을 바로 플레이하면 Inspector `currentNight` 그대로**(테스트 방식 유지). ⭐ **씬 이름 = `Menu`(타이틀, 빌드 0) / `Loading`(로딩, 유저가 만들 예정) / `MainGame`(게임)** — 유저가 정함, `GameSession` 상수와 같아야 함(처음 Title/Main으로 짜서 "빌드 목록에 없음" 오류 났었음). 임시 글자는 영어(한글 TMP 폰트 없음). 남은 것: 1일차 포스트잇·3일차 통로 메모(UI).
 
 ### Phase 8 (그래픽·사운드 — 전부 맨 나중)
 12. **환기 흐려짐 연출 교체** — 지금은 `VentilationSystem`이 검은 화면을 자동 생성(`blurOverlay` 칸은 **일부러 비워둔 것** — 유저가 칸을 숨기지 말고 남겨두라고 함). Phase 8에서: 직접 만든 연출(Canvas + CanvasGroup — 노이즈/비네트 등 여러 장 얹어도 alpha 하나로 같이 페이드)을 그 칸에 연결 / 이름 blur → fade 정리(실제론 어두워짐) / sortingOrder 100이라 점프스케어를 잠깐 가리는 문제 정리.

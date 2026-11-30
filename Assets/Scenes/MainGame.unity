@@ -160,6 +160,7 @@ GameObject:
   m_Component:
   - component: {fileID: 13774905}
   - component: {fileID: 13774904}
+  - component: {fileID: 13774906}
   m_Layer: 0
   m_Name: GameManager
   m_TagString: Untagged
@@ -201,6 +202,29 @@ Transform:
   m_Children: []
   m_Father: {fileID: 0}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+--- !u!114 &13774906
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 13774903}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: c751409aeb21843379ffb234f6f96475, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::NightFlow
+  fadeInTime: 0.5
+  clearFadeIn: 0.6
+  rollDelay: 0.8
+  rollTime: 1.4
+  clearHoldTime: 5.5
+  gameOverDelay: 2
+  gameOverTime: 4
+  endingImage: {fileID: 2800000, guid: e9b983c2240104418bf3f618e3dc6b40, type: 3}
+  endingTime: 8
+  font: {fileID: 11400000, guid: f0c787917f7d54d899e7d6735526f075, type: 2}
+  phaseText: 
 --- !u!4 &17906752 stripped
 Transform:
   m_CorrespondingSourceObject: {fileID: -8679921383154817045, guid: a7cb73693bc74657afb08d00d3ff14db, type: 3}
@@ -704,7 +728,7 @@ MonoBehaviour:
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 55994156}
-  m_Enabled: 1
+  m_Enabled: 0
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: fe87c0e1cc204ed48ad3b37840f39efc, type: 3}
   m_Name: 
@@ -22563,8 +22587,8 @@ Light:
   serializedVersion: 13
   m_Type: 2
   m_Color: {r: 0.6415094, g: 0.46230218, b: 0.251157, a: 1}
-  m_Intensity: 7
-  m_Range: 10
+  m_Intensity: 4.66
+  m_Range: 4.53
   m_SpotAngle: 30
   m_InnerSpotAngle: 21.802082
   m_CookieSize2D: {x: 0.5, y: 0.5}
@@ -23171,7 +23195,7 @@ MonoBehaviour:
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 1193049845}
-  m_Enabled: 1
+  m_Enabled: 0
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: fe87c0e1cc204ed48ad3b37840f39efc, type: 3}
   m_Name: 
@@ -26555,8 +26579,8 @@ Light:
   serializedVersion: 13
   m_Type: 2
   m_Color: {r: 0.6415094, g: 0.46230218, b: 0.251157, a: 1}
-  m_Intensity: 7
-  m_Range: 10
+  m_Intensity: 4.66
+  m_Range: 4.53
   m_SpotAngle: 30
   m_InnerSpotAngle: 21.802082
   m_CookieSize2D: {x: 0.5, y: 0.5}
