@@ -76,9 +76,11 @@ public class BreakerRoom : MonoBehaviour
     public float decayPerSecond = 8f;
     public Color doneColor = new Color(0.35f, 1f, 0.45f);
 
-    [Header("스파크 + 윤석 (1단계: 뒤에 서 있기만)")]
-    [Tooltip("번쩍이는 조명 (Light 컴포넌트는 꺼둔 채로 — 코드가 켰다 끔)")]
-    public Light sparkLight;
+    [Header("스파크 + 윤석")]
+    [Tooltip("번쩍이는 조명들 — 번쩍일 때마다 이 중 하나를 랜덤으로 (유저 11-30). 코드가 켰다 끔(평소엔 전부 꺼둠).\n" +
+             "비우면 이 오브젝트 아래 이름이 spark로 시작하는 Light를 자동으로 다 씀")]
+    public Light[] sparkLights;
+    [HideInInspector] public Light sparkLight;   // 옛 칸(하나짜리) — 연결돼 있으면 위 목록에 자동으로 합쳐짐
     [Tooltip("윤석 (모델). 스파크 때만 보임")]
     public GameObject yunseok;
     public float sparkGapMin = 2.5f;       // 스파크 사이 간격 (랜덤)
@@ -176,6 +178,9 @@ public class BreakerRoom : MonoBehaviour
     private float sparkTimer = 0f;
     private float flashLeft = 0f;
     private int extraFlashes = 0;
+    private Light[] sparks;                  // 실제로 쓰는 스파크 조명들 (Setup에서 모음)
+    private int currentSpark = 0;            // 이번에 번쩍이는 조명
+    private bool pickNewSpark = true;        // 다음 번쩍임에서 조명을 새로 고를지 (두 번 연달아 번쩍임은 같은 조명)
     private float sparkGapScale = 1f;
 
     // 2단계 (윤석)
@@ -253,6 +258,16 @@ public class BreakerRoom : MonoBehaviour
         }
 
         if (exitButton != null) exitButton.onClick.AddListener(OnExitClicked);
+
+        // 스파크 조명 모으기: 칸에 넣은 것 + 옛 칸 하나 + (칸이 비었으면) 이름이 spark로 시작하는 자식 Light
+        var sparkList = new List<Light>();
+        if (sparkLights != null) foreach (var l in sparkLights) if (l != null && !sparkList.Contains(l)) sparkList.Add(l);
+        if (sparkLight != null && !sparkList.Contains(sparkLight)) sparkList.Add(sparkLight);
+        if (sparkLights == null || sparkLights.Length == 0)
+            foreach (var l in GetComponentsInChildren<Light>(true))
+                if (l.name.StartsWith("spark", System.StringComparison.OrdinalIgnoreCase) && !sparkList.Contains(l)) sparkList.Add(l);
+        sparks = sparkList.ToArray();
+        if (sparks.Length == 0) Debug.LogWarning("전기실: 스파크 조명이 없음 — Spark Lights 칸에 넣거나 이름을 spark…로");
         if (yunseok != null)
         {
             yunseokRenderers = yunseok.GetComponentsInChildren<Renderer>(true);
@@ -318,6 +333,7 @@ public class BreakerRoom : MonoBehaviour
         sparkTimer = Random.Range(sparkGapMin, sparkGapMax) * sparkGapScale;
         flashLeft = 0f;
         extraFlashes = 0;
+        pickNewSpark = true;
         SetSpark(false);
         ApplyPanel();
         UpdateDangerUI();
@@ -701,6 +717,7 @@ public class BreakerRoom : MonoBehaviour
                 {
                     sparkTimer = Random.Range(sparkGapMin, sparkGapMax) * sparkGapScale;
                     extraFlashes = (Random.value < doubleFlashChance) ? 1 : 0;
+                    pickNewSpark = true;                         // 다음 번쩍임은 조명을 새로 고름
                 }
             }
             return;
@@ -709,6 +726,11 @@ public class BreakerRoom : MonoBehaviour
         sparkTimer -= Time.deltaTime;
         if (sparkTimer <= 0f)
         {
+            if (pickNewSpark && sparks != null && sparks.Length > 0)
+            {
+                currentSpark = Random.Range(0, sparks.Length);   // 여러 개 중 하나를 랜덤으로
+                pickNewSpark = false;
+            }
             SetSpark(true);
             flashLeft = Random.Range(sparkFlashMin, sparkFlashMax);
             // TODO: 스파크 소리 (기획서 K2, Phase 8)
@@ -716,9 +738,12 @@ public class BreakerRoom : MonoBehaviour
     }
 
     // 스파크 조명 + 윤석 모습 (켜고 끄기만)
+    // 번쩍: 고른 조명 하나만 켬 / 끔: 전부 끔 (+ 윤석은 번쩍일 때만 보임)
     void SetSpark(bool on)
     {
-        if (sparkLight != null) sparkLight.enabled = on;
+        if (sparks != null)
+            for (int i = 0; i < sparks.Length; i++)
+                if (sparks[i] != null) sparks[i].enabled = on && i == currentSpark;
         if (yunseokRenderers != null)
             foreach (var r in yunseokRenderers) if (r != null) r.enabled = on;
     }

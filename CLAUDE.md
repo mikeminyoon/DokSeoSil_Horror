@@ -5,7 +5,7 @@
 > "이전 Claude를 그대로 옮긴다"는 목적으로 작성됨. 처음 읽고 이 프로젝트의
 > 설계 철학·완성 시스템·코드 구조·함정·남은 작업·협업 방식을 전부 파악할 것.
 >
-> **마지막 갱신: 2026-11-27** (Claude Code 세션 — 현우 스택 후폭풍 + 배선 고장 임시판, 환풍구 불빛에만 보임 + "등 뒤로" 갑툭튀, CCTV UI World 캔버스, 환풍구 자리 관리 + 현승 R3, 현우 1스택 시계 분 고장, 창고런 1단계(전기실 브레이커), 윤진 삭제·창고런 = 전기실만, 5시 배선 컷오프, ⭐연호 원작식 갈아엎기 — 종 = 옆방 유인 + 방 지도 + 창문/빼꼼/관리실 안, 창문앞 복도 조명 깜빡 + 실루엣).
+> **마지막 갱신: 2026-11-30** (Claude Code 세션 — 창고런 2단계 윤석 완료, 스파크 조명 랜덤, Blender 연동 + 전기실 모델(주름관 13·큰 장비 6·빨간 램프 패널 정전 연동·천장 등). 이전: 2026-11-27 — 현우 스택 후폭풍 + 배선 고장 임시판, 환풍구 불빛에만 보임 + "등 뒤로" 갑툭튀, CCTV UI World 캔버스, 환풍구 자리 관리 + 현승 R3, 현우 1스택 시계 분 고장, 창고런 1단계(전기실 브레이커), 윤진 삭제·창고런 = 전기실만, 5시 배선 컷오프, ⭐연호 원작식 갈아엎기 — 종 = 옆방 유인 + 방 지도 + 창문/빼꼼/관리실 안, 창문앞 복도 조명 깜빡 + 실루엣).
 > 설계 결정 원문은 **구현노트 §15**(11-24: §15.1~11 / 11-25: §15.12~17 / 11-26: §15.18~24 / 11-27: §15.25~27)에 있다.
 
 ---
@@ -16,6 +16,11 @@
 
 - **엔진:** Unity URP (Unreal 대신 개발 속도/친숙도로 선택)
 - **개발 환경:** MacBook Air M2, VS Code
+- **Blender 연동 (2026-11-30):** Blender 5.3 + `blender-mcp`(커뮤니티 제작) — Claude Code에 로컬 MCP로 등록(`claude mcp add blender -- uvx blender-mcp`, 이 프로젝트 전용). 쓰려면 Blender에서 BlenderMCP 탭의 서버를 켜둔 채 새 세션. 간단한 3D 모델(소품·회색 박스)은 이걸로 직접 제작.
+  - **저장 규칙:** `.blend` 원본·생성 스크립트 = 프로젝트 루트 `BlenderSources/`(Assets 밖 → Unity가 안 건드림, `.blend`는 git-lfs) / 게임용 FBX = `Assets/Models/<장소>/` / 공용 머티리얼 = `Assets/Models/<장소>/Materials/`. FBX `.meta`에 머티리얼 연결(externalObjects)을 미리 써서 넣음 → Unity에서 따로 연결할 필요 없음. 내보내기: 원점 = 바닥, 실제 크기(1 = 1m), Forward -Z / Up Y + Apply Transform(Unity에서 회전 0·크기 1).
+  - **전기실 주름관 (11-30):** `BlenderSources/ElectricRoom_Conduits.blend` + `conduit_gen.py`(경로 점 + 굵기 → 주름관·금속 커프·벽 클램프) + `build_conduits.py`(세트 13종). FBX 13개 = `Assets/Models/ElectricRoom/Conduits/` — Hang(S자)·Loop(U자)·Wall(벽+클램프) × Thin 3.5/Mid 7/Thick 11cm + Bundle_3·5 + Curtain_01·02(폭 1.5m 덩어리). 머티리얼 3개 Conduit_Rubber/Metal/Inner. 높이는 천장 3.3m 기준, 벽 모델은 벽 = 모델 뒤(-Z), 방 안쪽 = +Z. (가져오기 배율 1 — 유저가 씬에서 일부를 0.85 등으로 줄여 배치함)
+  - **전기실 큰 장비 (11-30):** `BlenderSources/ElectricRoom_Equipment.blend` + `equip_gen.py`(박스·원통·스티커 조립) + `build_equipment.py` + `make_decals.py`(한글 스티커 아틀라스 — `uv run --with pillow`로 실행, 애플 SD 산돌고딕 Neo). FBX 6개 = `Assets/Models/ElectricRoom/Equipment/` — ControlCabinet(바닥, 원점 = 바닥) / JunctionBox·JunctionBox_Piped·ControlPanel·BreakerPanel(장식)·AccessPanel(벽, 원점 = 뒷면 한가운데). ⭐ **유저 결정: 가져오기 배율 0.85**(.meta `globalScale`, Blender에선 실제 크기로 만듦) → Scale 1로 놓으면 실제의 0.85배. 머티리얼 7개 `Elec_*`(LampGreen/Red·Display는 발광), 스티커 아틀라스 `Textures/ElecDecals.png`. 표지는 한국식(유저 결정). 움직이는 부품 분리 안 함(유저 — 어차피 안 보임). 남은 것: 작은 장치(계기·밸브·스위치·단말기·표시등·환풍기)·구조물(케이블 트레이·금속관·클램프·받침대·표지판 2종).
+  - **빨간 램프 패널 + 천장 등 (11-30, 구현노트 §15.29):** `build_props.py` → `Elec_LampPanel`(바닥에 섬, 원점 = 바닥) + **`BreakerStatusLamps.cs`를 모델에 붙임**: 정전 중 빨강 깜빡 / 다 고치면 초록(`Panel_Lamp` 재질 칸만 MaterialPropertyBlock으로). Bloom·빨간 조명은 Phase 8. `Elec_CeilingLight_Long/Short` = 꺼진 장식 등(원점 = 천장 붙는 점), 전기실만.
 - **작업 언어:** 반드시 **한국어**
 - **레포:** https://github.com/mikeminyoon/DokSeoSil_Horror.git (private, git-lfs, 세션 끝마다 commit/push)
 - **레퍼런스:** FNAF 1(문/전력), FNAF 2(퍼펫 — 오디오 방치 즉사 느낌), FNAF 3(스프링트랩=엔진A, 오디오 유인, 시스템 리셋, 카메라 에러), Sister Location(브레이커 룸)
@@ -319,7 +324,7 @@ move_counter > 임계값 → 행동 굴림
 - **멈춤 = 컴포넌트 끄기:** 귀신(현승·현우·연호·흉포·김욱·준영), Audio/Camera/VentilationSystem, BatteryManager, GameManager(밤 시계), ScreenTransitionDetector, View/CCTV/Panel/Shutter 컨트롤러, EmergencyBell. **켜져 있던 것만 기억했다가 그것만 다시 켬.** 코루틴·Invoke 쓰는 귀신이 없어서 깔끔하게 멈춤(새 귀신에 코루틴 쓰면 멈춤이 안 되니 주의). 연호는 `OnEnable`에서 창문 깜빡임·실루엣 복구.
 - **잔상(점프스케어) 중·방전·6시엔 못 들어감** — 잔상이 끝날 때 조작 컴포넌트를 다시 켜서 전기실 카메라가 엉키기 때문.
 - **전기실(BreakerRoom):** 마우스 화면 아래 새로 진입 = 패널 올림/내림(CCTV와 같은 조작, `bottomZone` 0.12) → 카메라 `panelView`↔`roomView` Lerp. 패널이 다 올라왔을 때(`fullyIn`)만 `panelGroup` 눌림. 브레이커: **왼쪽 버튼을 누른 채 마우스가 RESTART 위에 있으면** 오름(`holdTime` 3초 — 원작처럼 어디서 눌렀든 끌어오면 오르고, 누른 채 벗어나면 내려감. 버튼 이벤트 대신 매 프레임 EventSystem 레이캐스트로 직접 확인), 마우스 아래가 아니면 패널 열림·닫힘 상관없이 `decayPerSecond` 8%/초로 깎임. 전부 수리해야 `exitButton` 켜짐. 브레이커 칸 비우면 Canvas Group 아래 이름 `Breaker*` 버튼 자동(이름순), 진행 막대 = 자식 Image `Fill`(Filled/Horizontal로 자동 설정), 나가기 = 이름에 `Exit`.
-- **스파크:** 2.5~6초마다 0.06~0.15초 번쩍(40% 두 번), `sparkLight` 켜고 끄기 + **윤석 렌더러는 스파크 때만 켜짐**. 1단계 = 윤석은 서 있기만(3일차판).
+- **스파크:** 2.5~6초마다 0.06~0.15초 번쩍(40% 두 번), **스파크 조명 여러 개 중 하나를 랜덤으로**(유저 11-30 — 3개, `sparkLights` 칸, 비우면 이름이 spark로 시작하는 자식 Light 자동 + 옛 `sparkLight` 칸 합침, 두 번 연달아 번쩍임은 같은 조명, 평소엔 전부 꺼둠) 켜고 끄기 + **윤석 렌더러는 스파크 때만 켜짐**. 1단계 = 윤석은 서 있기만(3일차판).
 - **방 시선(유저 11-27 — 양끝 회전이 불편해서 바꿈):** 패널 내린 동안 **경비실처럼 시선이 마우스를 따라감** — `gazeYawRange` 35°(좌우) / `gazePitchRange` 8°(위아래) / `gazeFollowSpeed` 8. **패널은 패널 쪽을 볼 때만 열림**: `panelYaw`(Room View 정면 기준 좌우 각도) ± `panelOpenTolerance` 12° — 윤석 쪽을 보는 중엔 못 엶. 닫는 건 언제나. Inspector `Current Gaze Yaw`(확인용)로 패널 각도 찾기.
 - **전기실 어둠(StorageRun `darkenOutsideLight`):** 전기실에 있는 동안만 **방향광(Directional Light) 끄기 + 환경광(ambientProbe) 0 + 환경 반사(reflectionIntensity) 0**, 나오면 원래대로. 이유: 유저가 "철 벽에 방향광이 반사돼 보임" → 방향광은 맵 전체 기본 조명(0.24, 그림자 켜짐)이라 지우면 관리실·CCTV까지 어두워짐 → 전기실에 있을 때만 끔. 원작처럼 "거의 안 보이다 스파크 때만 보임".
 - **2단계 = 윤석 (구현, 구현노트 §15.28):** `yunseokActiveByNight` {0,0,0,0,1,1}(3일차 = 서 있기만, `testYunseokOverride`). **위험도(0~100, 숨겨진 값)**: 수리 중 `riseHolding` 7/10 · 올려만 둠 `riseIdle` 2/3 · **패널 내려도 `riseClosed` 1/1.5로 천천히 오름**(초당, 밤별 4/5 — 원작 DANGER LV 1, 유저 11-30 "A안 원작처럼") → **내려가는 건 달래기뿐**. **윤석 자리**: 무대(0칸 = 처음 위치) → `approachPoints` 1~N(N = 바로 앞), **따라오기**(유저 11-30 — 주사위는 너무 예측 불가): 위험도마다 목표 칸(칸 N개면 100/(N+1)마다 한 칸 — 5칸이면 17·33·50·67·83), `moveInterval` 2.5/2초(± `moveJitter` 0.5)마다 목표 쪽으로 한 칸씩 → "한 만큼 다가오고 달랜 만큼 물러남", 한 칸씩 늦어서 위치는 스파크로 확인. 다가올 때 키득(가까울수록 큼, `YunseokSounds` 임시). **달래기** 스페이스(패널 내렸을 때만) −15, 쿨 1.5초. **즉사** ① 바로 앞(N칸)인데 패널 내림 ② 위험도 100이 `stallLimit` 3초 이어짐(**패널 상관없이** — A안에선 내려도 오르니 안 달래고 버티면 끝없이 멈춘 상태가 생겨서) → GameOver("윤석"). DANGER LV 100 경고 깜빡도 패널 상관없이. 스파크 간격 5일차 ×1.6(드묾).
@@ -367,11 +372,13 @@ move_counter > 임계값 → 행동 굴림
 7. ~~연호 흉포 토글~~ → 완료(4.11 흉포 토글, 정전 조건까지 연결).
 
 ### 시스템 (등뼈)
-8. **⭐ 창고런 = 전기실(윤석)만 — 1단계 완료·커밋(54b79e8), 2단계(윤석) 코드 완료 — 유저 씬 작업(접근 자리 4개)·테스트 대기** (구현노트 §15.23·§15.26 — 윤진·창고 기어가기·3막 탈출 삭제. 브레이커 전부 수리해야 복구·탈출, 20초 자동 복구 삭제, 3일차 강제 정전, 새 씬 X — Main 안에 유저가 회색 박스 전기실). 배선 고장 자체는 임시판 있음(4.18). ~~5시 이후 3스택~~ → 완료: `WiringFailure.cutoffHour` 5 이후엔 배선 고장 대신 배터리 -15. 남은 것: [결정] → 통로 진입(freeze) → 전기실 윤석(브레이커, SL Breaker Room식 미니게임 — 유저 제안 4~5개) → 복귀(페이드). 밤 시계 정지 + 복귀 시 30초 점프. 3일차 = 브레이커만 + 윤석 뒤에 서 있기. **자세한 건 창고런 시작할 때 같이 설계.**
+8. ~~창고런 = 전기실(윤석)만~~ → **완료**(1단계 54b79e8, 2단계 146037f, 유저 테스트 OK — 4.19, 구현노트 §15.26~29). 전기실 모델(주름관·큰 장비·빨간 램프 패널·천장 등)도 들어감.
+   - **⭐ 남은 것 = 태블릿 UI 추가**(유저 11-30 — 할 일 목록에 적어두라고 함): 전기실 브레이커 패널 화면을 태블릿 UI로(원작 SL 패널처럼). `BreakerRoom`의 UI 훅(`dangerBlocks`·`dangerFill`·`breakerIcons`·`numberColumn`)에 연결 + 브레이커 버튼 초록(Pressed) 색을 우리 코드가 직접 칠하기(§15.28 — 유니티 버튼 색이 누른 채 나갔다 오면 꺼지는 문제).
+   - 그 밖엔 Phase 8(윤석 점프스케어 애니·진짜 키득/달래기 소리·램프 Bloom/빨간 조명)과 밸런스 숫자뿐.
 9. ~~환기 에러~~ → 완료(4.14). 김욱·준영 원인, 연호 흉포, 경보까지 연결됨.
 
 ### 남은 귀신 (4마리)
-10. ~~김욱~~ → 1차 완료(4.16). ~~준영~~ → 1차 완료(4.17). ~~윤진~~ → 삭제(§15.23). **윤석**(전기실 브레이커).
+10. ~~김욱~~ → 1차 완료(4.16). ~~준영~~ → 1차 완료(4.17). ~~윤진~~ → 삭제(§15.23). ~~윤석~~ → 완료(4.19 — 태블릿 UI만 남음, 위 8번).
 11-1. ~~연호 원작식 재설계~~ → **코드 완료, 유저 씬 작업·플레이 테스트 대기**(4.11, §15.24). 씬: 공부방1·화장실·창고 서 있을 자리 3개 만들어 `rooms[0/3/6].standPoint`에 연결. 볼 것: 빼꼼 2.5초가 손에 맞는지, 종 횟수, 임시 소리 볼륨, 공부방1↔2 문.
 
 ### 밤 진행 / 저장
