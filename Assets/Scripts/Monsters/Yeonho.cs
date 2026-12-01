@@ -66,7 +66,23 @@ public class Yeonho : MonoBehaviour
     public int[] aiByNight = { 0, 0, 2, 5, 9, 16 };
     [Tooltip("테스트용: 0 이상이면 밤 상관없이 이 AI 사용. -1 = 끔(평소)")]
     public int testAiOverride = -1;
-    public int AI => (testAiOverride >= 0) ? testAiOverride : GameManager.ByNight(aiByNight);
+
+    [Header("시간대 (구현노트 §15.31 — 몇 시부터 나오고, 밤이 깊을수록 세짐)")]
+    [Tooltip("밤별 시작 시각 (인덱스 = 밤, 값 = 시, 12시 = 0). 그 시 전엔 쉼. 3일차 4시~ (기획서 4~5시 연호 정식, 유저 A). 2일차 맛보기는 tasteHour")]
+    public int[] startHourByNight = { 0, 0, 0, 4, 0, 0 };
+    [Tooltip("시간대별 AI 가산 (인덱스 = 시, 12시 = 0 ~ 6시). 원작 FNAF1처럼 밤이 깊을수록 +")]
+    public int[] aiAddByHour = { 0, 0, 0, 0, 1, 1, 1 };
+    // 지금 AI = 밤별 AI + 시간대 가산 (시작 시각 전 = 0). 테스트 Override는 시간 상관없이 그 값
+    public int AI
+    {
+        get
+        {
+            if (testAiOverride >= 0) return testAiOverride;
+            int baseAi = GameManager.ByNight(aiByNight);
+            if (baseAi <= 0 || !GameManager.HasStarted(startHourByNight)) return 0;
+            return baseAi + GameManager.ByHour(aiAddByHour);
+        }
+    }
     [Tooltip("엔진A가 한 번 도는 간격(초). 원작 1초 — 클수록 연호가 느리게 옴 (유저 11-27: 템포가 빨라서 1.25, 약 20% 느림)")]
     public float engineTick = 1.25f;
 
@@ -96,6 +112,10 @@ public class Yeonho : MonoBehaviour
     public float bellSoundDuration = 1.0f;   // 종소리 재생 시간 (나중에 실제 사운드 길이)
     public float bellReactMin = 0.2f;        // 추가 랜덤 텀 (최소)
     public float bellReactMax = 0.6f;        // (최대)
+
+    [Header("종에 끌려온 뒤 쉼 (11-30 유저 — 너무 빡세서, 밤이 지날수록 짧게)")]
+    [Tooltip("밤별 쉬는 시간(초) — 끌려온 뒤 이만큼 엔진이 안 돎. 인덱스 = 밤, [0]은 안 쓰는 칸")]
+    public float[] lureRestByNight = { 0f, 0f, 25f, 20f, 14f, 8f };
 
     [Header("참조")]
     public MonitorDisplay monitor;
@@ -143,6 +163,7 @@ public class Yeonho : MonoBehaviour
 
     // 유인 예약 (종소리 + 텀 뒤 이동)
     private bool lurePending = false;
+    private float lureRestLeft = 0f;          // 종에 끌려온 뒤 남은 쉬는 시간
     private float lureTimer = 0f;
     private int lureTarget = -1;
     private bool lureFromWindow = false;
@@ -377,6 +398,8 @@ public class Yeonho : MonoBehaviour
     {
         // 종 반응 중이면 엔진 멈춤 (멈칫)
         if (lurePending) return;
+        // 종에 끌려온 뒤 쉬는 중 (그동안 엔진 안 돎)
+        if (lureRestLeft > 0f) { lureRestLeft -= Time.deltaTime; return; }
 
         secondTimer += Time.deltaTime;
         float tick = Mathf.Max(0.1f, engineTick);   // 원작 1초 (클수록 느림)
@@ -603,17 +626,10 @@ public class Yeonho : MonoBehaviour
             return;
         }
 
-        // 쿨·배터리는 헛방이어도 소모
+        // 쿨·배터리는 헛방이어도 소모 (종 횟수는 제대로 친 종만 — 아래 UseBellCount)
         bellCooldownTimer = bellCooldown;
         if (BatteryManager.Instance != null) BatteryManager.Instance.Drain(bellDrain);
         // TODO: 종소리 (Phase 8) — bellSoundDuration이 그 길이
-
-        // 종 횟수 소모 (한도 초과 시 오디오 고장 → 이번 종은 안 먹힘)
-        if (audioSystem != null && !audioSystem.TryUseBell())
-        {
-            Debug.Log("★★★ 종 과사용으로 오디오 고장 - 이번 종은 안 먹힘");
-            return;
-        }
 
         if (AI <= 0 || !mapOk)
         {
@@ -631,6 +647,7 @@ public class Yeonho : MonoBehaviour
                     Debug.Log($"종 헛방 ({RoomName(room)} — 연호는 창문 쪽, {RoomName(windowRoom)}에 쳐야 함)");
                     return;
                 }
+                if (!UseBellCount()) return;
                 if (Ignored()) return;
                 Debug.Log($"★ 종! 연호 창문 쪽에서 반응 중... ({RoomName(windowRoom)}로)");
                 // 빼꼼이었으면 바로 창문앞으로 움찔 물러남 — 반응 텀(1.5~4초) 동안 빼꼼 자세로 서 있다 가면
@@ -658,6 +675,7 @@ public class Yeonho : MonoBehaviour
                     Debug.Log($"종 헛방 ({RoomName(room)} — 연호는 {RoomName(currentRoom)}, 안 붙은 방)");
                     return;
                 }
+                if (!UseBellCount()) return;
                 if (Ignored()) return;
                 Debug.Log($"★ 종! 연호 반응 중... ({RoomName(currentRoom)} → {RoomName(room)})");
                 ScheduleLure(room, false);
@@ -671,6 +689,18 @@ public class Yeonho : MonoBehaviour
                 Debug.Log("종 헛방 (연호 아직 안 나옴)");
                 return;
         }
+    }
+
+    // 종 횟수 (11-30 유저: 헛방은 횟수에서 안 뺌) — 제대로 친 종(연호 옆방 / 창문 쪽이면 세로복도)만 셈.
+    // 무시(1/7)당해도 셈 (제대로 쳤는데 연호가 버틴 것). 한도 초과 시 오디오 고장 → 이번 종은 안 먹힘
+    bool UseBellCount()
+    {
+        if (audioSystem != null && !audioSystem.TryUseBell())
+        {
+            Debug.Log("★★★ 종 과사용으로 오디오 고장 - 이번 종은 안 먹힘");
+            return false;
+        }
+        return true;
     }
 
     bool Ignored()
@@ -712,6 +742,9 @@ public class Yeonho : MonoBehaviour
         MoveToRoom(target, "종에 끌려옴");
         moveCounter = 0f;   // 바로 다시 안 움직이게
         secondTimer = 0f;
+        // 끌려온 뒤 쉼 (11-30 유저: "3일밤이 6일밤 같음" — 초반 밤일수록 길게)
+        lureRestLeft = GameManager.ByNight(lureRestByNight);
+        if (lureRestLeft > 0f) Debug.Log($"연호 쉼 {lureRestLeft:F0}초 (종에 끌려온 뒤)");
 
         // 맛보기 밤: 창문 쪽에서 종으로 끌어낸 거면 오늘은 끝 (물러나며 사라짐)
         if (IsTasteNight && fromWindow) EndTaste();
@@ -736,6 +769,7 @@ public class Yeonho : MonoBehaviour
     {
         if (model != null) model.SetActive(false);
         state = State.Spawning;
+        lureRestLeft = 0f;
         spawnTimer = 0f;
         spawnWait = Random.Range(spawnDelayMin, spawnDelayMax);
         currentRoom = -1;

@@ -83,7 +83,28 @@ public class Hyunsoong : MonoBehaviour
     [Tooltip("테스트용: 0 이상이면 밤 상관없이 이 AI 사용. -1 = 끔(평소)")]
     public int testAiOverride = -1;
 
-    public int AI => (testAiOverride >= 0) ? testAiOverride : GameManager.ByNight(aiByNight);
+
+    [Header("시간대 (구현노트 §15.31 — 몇 시부터 나오고, 밤이 깊을수록 세짐)")]
+    [Tooltip("밤별 시작 시각 (인덱스 = 밤, 값 = 시, 12시 = 0). 그 시 전엔 쉼. 1일차 1시~ (12~1시 정적, 기획서 §7)")]
+    public int[] startHourByNight = { 0, 1, 0, 0, 0, 0 };
+    [Tooltip("시간대별 AI 가산 (인덱스 = 시, 12시 = 0 ~ 6시). 원작 FNAF1처럼 밤이 깊을수록 +")]
+    public int[] aiAddByHour = { 0, 0, 1, 1, 2, 2, 2 };
+    [Tooltip("이 시부터 느려짐 (인덱스 = 밤, 값 = 시, 0 = 없음). 1일차 5시~ = 잔잔 (기획서 §7 '4~6시 잔잔'을 유저가 5시로, 11-30)")]
+    public int[] calmFromHourByNight = { 0, 5, 0, 0, 0, 0 };
+    public int calmAi = 1;                   // 느려진 뒤 AI
+    // 지금 AI = 밤별 AI + 시간대 가산 (시작 시각 전 = 0). 테스트 Override는 시간 상관없이 그 값
+    public int AI
+    {
+        get
+        {
+            if (testAiOverride >= 0) return testAiOverride;
+            int baseAi = GameManager.ByNight(aiByNight);
+            if (baseAi <= 0 || !GameManager.HasStarted(startHourByNight)) return 0;
+            int calmFrom = GameManager.ByNight(calmFromHourByNight);
+            if (calmFrom > 0 && GameManager.Hour >= calmFrom) return Mathf.Min(calmAi, baseAi);
+            return baseAi + GameManager.ByHour(aiAddByHour);
+        }
+    }
     float CycleTime => GameManager.ByNight(cycleTimeByNight);
     float WalkPathTime => GameManager.ByNight(walkPathTimeByNight);
     float R3Chance => (testR3ChanceOverride >= 0f) ? testR3ChanceOverride : GameManager.ByNight(r3ChanceByNight);
@@ -197,6 +218,9 @@ public class Hyunsoong : MonoBehaviour
             else StartWalkPath();
             return;
         }
+
+        // 시작 시각 전 = 허공에서 쉼 (1일차 12~1시 정적 — 허공 대기는 AI와 상관없이 흘러서 따로 막음, §15.31)
+        if (currentNode == 0 && testAiOverride < 0 && !GameManager.HasStarted(startHourByNight)) return;
 
         timer += Time.deltaTime;
 

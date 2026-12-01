@@ -104,6 +104,7 @@ ViewController 100 → CCTV 200 → Panel 300. (GameManager는 기본 순서지�
 > 모든 코드는 씬의 해당 오브젝트에 부착. 아래는 각 스크립트의 역할·핵심 로직·주의점.
 > ⭐ **밤 숫자 규칙:** 밤 숫자는 `GameManager.currentNight` 한 곳에만 있다. 다른 스크립트는 **자기 currentNight 필드를 만들지 말고 `GameManager.Night`를 읽을 것.** 테스트할 밤은 GameManager Inspector에서만 바꿈.
 > ⭐ **밤별 값 규칙 (구현노트 §15.15):** 밤별 값은 `[0]` 안 쓰는 칸 + `[1]~[5]` 배열, 꺼낼 땐 **`GameManager.ByNight(배열)`만**, 시간대는 **`GameManager.Hour`(0~6, 12시=0)**만. **AI 0 = 비활성**(등장 날짜 칸을 따로 두지 않음). 귀신마다 `testAiOverride`(-1 = 끔)로 밤 상관없이 테스트. 새 귀신·시스템도 이 규칙을 따를 것.
+> ⭐ **시간대 규칙 (구현노트 §15.31):** "몇 시부터 나오나" = `startHourByNight`(밤별 시작 시각) + `GameManager.HasStarted()`, "밤이 깊을수록 세짐" = `aiAddByHour`(인덱스 = 시 0~6) + `GameManager.ByHour()`. 귀신 `AI` 속성 = 밤별 AI + 가산, 시작 전 0. 허공 대기처럼 AI와 무관하게 흐르는 건 따로 막을 것(현승처럼). 테스트: 에디터 **F5 = 1시간 건너뛰기**.
 
 ### 4.1 현승 (Hyunsoong.cs) — COMPLETE, 엔진B
 - 루트 R1/R2/R4/R1'(로비 잠복)/R3(환풍구) + **허공 등장 노드**(fixedNodeCount=3, fixedNodeWaits 배열 [허공10~30, 착석10~20, 기립3~7]). 노드0(허공)은 스태틱 X, index>0만. `fixedNodeCount` = 앞에서 몇 노드를 고정 랜덤 시간으로 기다릴지(그 뒤는 엔진B, 후퇴도 이 구간으론 안 감). ⚠️ 씬 값이 2로 남아 있었음(허공 노드 추가 때 안 바뀐 흔적, §15.21) — 3으로 맞추라고 안내함.
@@ -261,20 +262,20 @@ move_counter > 임계값 → 행동 굴림
 - **리셋:** `StartReset()`(버튼용, 5초) / `StartResetFor(초)`(전체 리셋용). **고장 없어도 예방적으로 가능**, 완료 시 `bellUses = 0`(예방적 리셋 전략, 구현노트 §8.3).
 - 고장 알림 = 패널 error 표시만(경보·사이렌은 환기에만 — 원작대로, §15.17).
 
-### 4.13 CameraSystem.cs — COMPLETE (카메라 에러, 구현노트 §12·§15.2)
-- CCTV 켜져 있는 동안만 **`rollInterval` 3.5초마다 `breakChance`**(씬 값 2% — 유저 조정, 코드 기본 3%) 굴림 → 고장 시 CCTV 완전 스태틱. 끄면 주기 누적 초기화.
+### 4.13 CameraSystem.cs — COMPLETE (카메라 에러, 구현노트 §12·§15.2 → **§15.33 원작 FNAF3 방식**)
+- ⭐ **카메라 수치(12-01, 유저가 원작 수치를 찾아옴):** 0에서 시작 → `errorAt` -10이면 고장(CCTV 완전 스태틱). CCTV를 켜고 있던 시간이 `stepTime` 12초 쌓일 때마다 `stepAmountByNight` {0,0,2,3,4,5}(= 밤 숫자, **1일차 0 = 꺼짐**)만큼 깎임. **CCTV를 꺼도 쌓인 시간은 유지**(원작). 고장까지 CCTV 시간 2일 60초 / 3일 48초 / 4일 36초 / 5일 24초. 고장·리셋 중엔 안 쌓임, 리셋하면 수치 0. (옛 랜덤 `rollInterval`/`breakChance`는 삭제 — 씬에 남은 값은 무시됨)
 - 고장 중에도 종은 사용 가능(원작대로).
 - 리셋: AudioSystem과 같은 구조(`StartReset()` / `StartResetFor(초)`, 예방적 가능).
 - 참조: cctv. MonitorDisplay·PanelController가 cameraSystem을 참조함(비어 있으면 Start에서 자동으로 찾음).
 
-### 4.14 VentilationSystem.cs — COMPLETE 1차 (환기 에러, 구현노트 §15.9)
-- **원인(지금):** 셔터 공기 게이지 — 닫고 5초(`closedGrace`)까지 공짜, 이후 초당 +1, 20(`airLimit`)이면 고장. 열면 초당 -1. 닫힌 시간도 열면 연 만큼만 줄어듦(깜빡 꼼수 방지).
-- **원인(나중):** 김욱·준영 → `BreakVent(이유)`.
+### 4.14 VentilationSystem.cs — COMPLETE 1차 (환기 에러, 구현노트 §15.9 → **§15.33 원작 FNAF3 환기 수치**)
+- ⭐ **환기 수치(12-01, 원작 방식):** 0에서 시작 → `errorAt` -10이면 환기 오류. ① **기본 소모** `drainIntervalByNight` {0,0,12,10,9,8}초마다 -1(**1일차 0 = 꺼짐**, 원작 6일 6초는 없음) ② **방치 소모** CCTV·패널(`ScreenTransitionDetector.PlayerIsUp`)을 `idleLimit` 10초 넘게 안 보면 매초 -1 추가 — **창문·환풍구 보는 것도 방치로 침**(원작 그대로, 유저 A), CCTV 올리거나 패널 열면 0부터. **정전 중엔 방치 소모 멈춤**(볼 수가 없으니). 리셋하면 0. 기본 소모만으로도 2일 120초 / 5일 80초마다 오류 → **예방 리셋 관리가 핵심**(원작). 잠깐 넣었던 "저절로 확률"(§15.32)은 이걸로 대체·삭제.
+- **원인(그 밖):** 셔터 공기 게이지(우리 고유, 따로 굴러감) — 닫고 5초(`closedGrace`)까지 공짜, 이후 초당 +1, `airLimit`(씬 12)이면 고장. 열면 초당 -1. / 김욱·준영 공격 → `BreakVent(이유)` 즉시.
 - **효과:** 셔터 강제 개방 + 못 닫음(`ShutterController.SetForcedOpen`) / 8초 후부터 12초마다 흐려짐 → 가장 어두운 순간 `ForceTransition()` (연호·armed 현승 둘 다 반응).
 - 흐려짐 검은 화면은 `blurOverlay` 비어 있으면 자동 생성(Overlay Canvas, sortingOrder 100 — 점프스케어를 잠깐 가릴 수 있음, Phase 8에서 정리).
 - **경보(`VentAlarm.cs`, §15.17):** 환기 오류 중 빨간 경고등 깜빡 + 임시 사이렌(환기에만 — 원작대로). 씬에선 `VentSystem`에 붙어 있고 `Lights/Siren` 라이트 연결됨. 깜빡 주기 씬 값 **1.1초**(유저 조정). 배선 고장 중엔 꺼짐.
 - 흐려짐 씬 값: `blurInterval` **8초**, `fadeTime` **1.4초**(유저 조정 — 코드 기본값 12/0.5와 다름).
-- 리셋: `StartReset()` / `StartResetFor(초)`, 예방적 가능(게이지 초기화). 완료 시 셔터 잠금만 해제.
+- 리셋: `StartReset()` / `StartResetFor(초)`, 예방적 가능(환기 수치·공기 게이지 초기화). 완료 시 셔터 잠금만 해제.
 - 참조(shutter, transitionDetector)는 비어 있으면 자동으로 찾음.
 
 ### 4.15 BatteryBlackout.cs — COMPLETE 1차 (배터리 방전 암전, 구현노트 §15.11)
@@ -364,7 +365,7 @@ move_counter > 임계값 → 행동 굴림
 3-1. ~~CCTV UI도 World 캔버스로~~ → 완료(구현노트 §15.20). 모니터 World 캔버스 + PanelUI 고해상도 글자. UI 이미지 교체는 Phase 8(버튼 Image에 스프라이트만).
 
 ### 밸런스
-4. **밤 곡선 튜닝** — 구조(밤별 배열)와 기획서 AI는 넣음(4·§15.15). 남은 것: 숫자 미정인 배열 채우기(현승 워크패스, 김욱 노출, 준영 유예, 오디오 퍼펫 시간), windowFrontTime(약 12s), 비상 종(2회/60s), 현승 fixedNodeWaits, 카메라 에러 확률 — 직접 플레이하며 조정. 1일차 "12~1시 정적·4~6시 잔잔" 시퀀스도 아직.
+4. **밤 곡선 튜닝 — 진행 중(11-30~)** — 구조(밤별 배열)와 기획서 AI는 넣음(4·§15.15). ~~시간대(몇 시부터 + 밤이 깊을수록)~~ → 완료(§15.31, 가산 숫자는 초안). 남은 것: 숫자 미정인 배열 채우기(현승 워크패스, 김욱 노출, 준영 유예, 오디오 퍼펫 시간), windowFrontTime(약 12s), 비상 종(2회/60s), 현승 fixedNodeWaits, 카메라 에러 확률 — 직접 플레이하며 조정. 1일차 "12~1시 정적·4~6시 잔잔" 시퀀스도 아직.
 
 ### 귀신 마무리
 5. ~~현우 스택별 효과~~ → 1차 완료(4.2·4.18, §15.18). 3스택 배선 고장은 **임시 20초 자동 복구** — 창고런 만들 때 `WiringFailure.Repair()` 연결. 관리실 진짜 조명 세팅(Realtime)은 유저가.

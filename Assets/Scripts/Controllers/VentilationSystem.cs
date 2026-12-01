@@ -4,15 +4,18 @@ using UnityEngine.UI;
 // 환기 시스템 (산소순환장치) — 직접 죽이지 않는 "빈틈 여는" 장치 (기획서 ③, 구현노트 §12·§15)
 //
 // [고장 원인]
-//  - 셔터 장시간 폐쇄 (공기 게이지) — 지금 유일한 원인
-//  - 김욱 / 준영 공격 → BreakVent() 호출 (그 귀신들 만들 때 연결)
+//  - 환기 수치 (원작 FNAF3 — 구현노트 §15.33): 0에서 시작, -10이면 오류
+//      ① 기본 소모: 밤별 N초마다 -1 (2일 12 / 3일 10 / 4일 9 / 5일 8, 1일차 꺼짐)
+//      ② 방치 소모: CCTV·패널을 10초 넘게 안 보면 매초 -1 추가 (보면 0부터 다시, 정전 중엔 멈춤)
+//  - 셔터 장시간 폐쇄 (공기 게이지 — 우리 게임 고유, 따로 굴러감)
+//  - 김욱 / 준영 공격 → BreakVent() (즉시)
 //
 // [고장 효과]
 //  - 셔터 강제 개방 + 못 닫음 (질식 방지 안전장치) → 현우가 그 틈에 침투 가능
 //  - 주기적으로 화면이 어두워졌다 돌아옴 = 강제 화면 전환 (연호 창문앞→빼꼼, 빼꼼→즉사, 현승 armed→즉시 STRIKE1)
 //  - 연호 흉포: YeonhoAggression이 "환기 오류 중" 상태를 보고 자동으로 켬
 //
-// [리셋] 패널에서 5초 (고장 없어도 예방적으로 가능 — 공기 게이지 초기화)
+// [리셋] 패널에서 5초 (고장 없어도 예방적으로 가능 — 환기 수치·공기 게이지 초기화)
 public class VentilationSystem : MonoBehaviour
 {
     [Header("참조")]
@@ -32,6 +35,23 @@ public class VentilationSystem : MonoBehaviour
     public float airLimit = 20f;         // 유예 이후 쌓인 게이지가 이만큼 되면 고장
     public float closedTime = 0f;        // (확인용) 닫힌 시간 — 열면 0이 아니라 연 만큼 줄어듦(깜빡 꼼수 방지)
     public float airGauge = 0f;          // (확인용) 공기 탁함 게이지 — 닫혀서 유예 넘으면 +, 열면 -
+
+    [Header("원인: 환기 수치 (원작 FNAF3 — 유저 12-01, 구현노트 §15.33)")]
+    [Tooltip("밤별 기본 소모 간격(초) — 이만큼마다 -1. 0 = 그 밤엔 환기 수치 꺼짐(방치 소모도 없음). " +
+             "인덱스 = 밤, [0]은 안 쓰는 칸. 원작 2일 12 / 3일 10 / 4일 9 / 5일 8 (원작 6일 6은 우리 게임에 없음)")]
+    public float[] drainIntervalByNight = { 0f, 0f, 12f, 10f, 9f, 8f };
+    [Tooltip("CCTV·패널을 이만큼(초) 넘게 안 보면 '방치' — 그때부터 방치 소모 시작. CCTV를 올리거나 패널을 열면 0부터 다시")]
+    public float idleLimit = 10f;
+    [Tooltip("방치 소모 간격(초) — 원작 1초마다 -1")]
+    public float idleDrainInterval = 1f;
+    [Tooltip("환기 수치가 이 값이 되면 환기 오류 (원작 -10)")]
+    public int errorAt = -10;
+
+    [Header("환기 수치 (확인용)")]
+    public int ventValue = 0;            // 0에서 시작 → errorAt이면 오류. 리셋하면 0
+    public float idleTime = 0f;          // CCTV·패널을 안 본 시간
+    private float drainTimer = 0f;
+    private float idleDrainTimer = 0f;
 
     [Header("효과: 주기적 흐려짐 = 강제 화면 전환")]
     public float firstBlurDelay = 8f;    // 고장 후 첫 흐려짐까지
@@ -85,6 +105,51 @@ public class VentilationSystem : MonoBehaviour
         }
 
         UpdateAirGauge();
+        if (!isVentBroken) UpdateVentMeter();
+    }
+
+    // === 원인: 환기 수치 (원작 FNAF3) ===
+    void UpdateVentMeter()
+    {
+        float interval = GameManager.ByNight(drainIntervalByNight);
+        if (interval <= 0f) { idleTime = 0f; return; }   // 그 밤엔 꺼짐 (1일차)
+        float dt = Time.deltaTime;
+
+        // ① 기본 소모 — 시간이 지나면 저절로
+        drainTimer += dt;
+        while (drainTimer >= interval)
+        {
+            drainTimer -= interval;
+            ventValue -= 1;
+        }
+
+        // ② 방치 소모 — CCTV·패널을 idleLimit초 넘게 안 보면 매초 -1 추가
+        //    "보는 중" = CCTV 켬 또는 패널 엶 (창문·환풍구 보는 건 방치로 침 — 원작 그대로, 유저 A)
+        //    정전 중엔 CCTV·패널이 꺼져서 볼 수가 없으니 멈춤
+        bool viewing = transitionDetector != null && transitionDetector.PlayerIsUp;
+        bool outage = WiringFailure.Instance != null && WiringFailure.Instance.IsActive;
+        if (viewing || outage)
+        {
+            idleTime = 0f;
+            idleDrainTimer = 0f;
+        }
+        else
+        {
+            idleTime += dt;
+            if (idleTime > idleLimit)
+            {
+                idleDrainTimer += dt;
+                float step = Mathf.Max(0.1f, idleDrainInterval);
+                while (idleDrainTimer >= step)
+                {
+                    idleDrainTimer -= step;
+                    ventValue -= 1;
+                }
+            }
+        }
+
+        if (ventValue <= errorAt)
+            BreakVent($"환기 수치 {errorAt} (시간 + 방치)");
     }
 
     // === 원인: 공기 게이지 ===
@@ -191,8 +256,12 @@ public class VentilationSystem : MonoBehaviour
         resetTimer = 0f;
         closedTime = 0f;
         airGauge = 0f;           // 예방적 리셋 효과: 공기 게이지 초기화
+        ventValue = 0;           // 환기 수치도 0으로 (원작: 재부팅하면 복구)
+        drainTimer = 0f;
+        idleTime = 0f;
+        idleDrainTimer = 0f;
         if (shutter != null) shutter.SetForcedOpen(false);   // 잠금만 풀림, 셔터는 열린 채
-        Debug.Log("환기 리셋 완료! (셔터 잠금 해제, 공기 게이지 초기화)");
+        Debug.Log("환기 리셋 완료! (셔터 잠금 해제, 환기 수치·공기 게이지 초기화)");
     }
 
     public bool IsResetting() { return isResetting; }

@@ -17,8 +17,12 @@ using UnityEngine;
 public class JoonYoung : MonoBehaviour
 {
     [Header("밤별 출현 확률 (CCTV 올릴 때마다) — 인덱스 = 밤 숫자, [0]은 안 쓰는 칸")]
-    public float[] chanceByNight = { 0f, 0f, 0.001f, 0.02f, 0.04f, 0.1f };   // 1일 0 / 2일 1/1000 / 3일 1/50 / 4일 1/25 / 5일 1/10
-    [Tooltip("테스트용: 0~1이면 밤 확률 대신 이 값 사용. -1이면 끔 (평소)")]
+    // 11-30 유저: 3일차부터만 + 확률 올림 → 칸 이름을 바꿔 새 값이 바로 적용되게 함 (옛 chanceByNight {0,0,0.001,0.02,0.04,0.1})
+    // 3일 약 1/29 / 4일 약 1/17 / 5일 약 1/8 — CCTV 35번 올리면 그날 만날 확률 약 71% / 89% / 99%
+    public float[] appearChanceByNight = { 0f, 0f, 0f, 0.035f, 0.06f, 0.12f };
+    [Tooltip("밤별 시작 시각 (인덱스 = 밤, 값 = 시, 12시 = 0). 그 시 전엔 주사위 안 굴림. 3일차 1시~ (기획서 §7, 구현노트 §15.31)")]
+    public int[] startHourByNight = { 0, 0, 0, 1, 0, 0 };
+    [Tooltip("테스트용: 0~1이면 밤 확률 대신 이 값 사용(시작 시각도 무시). -1이면 끔 (평소)")]
     public float testChanceOverride = -1f;
 
     [Header("시간")]
@@ -124,6 +128,7 @@ public class JoonYoung : MonoBehaviour
     {
         if (restLeft > 0f) return;
 
+        if (testChanceOverride < 0f && !GameManager.HasStarted(startHourByNight)) return;   // 시작 시각 전
         float chance = (testChanceOverride >= 0f) ? testChanceOverride : ChanceForTonight();
         if (Random.value >= chance) return;
 
@@ -133,7 +138,7 @@ public class JoonYoung : MonoBehaviour
 
     float ChanceForTonight()
     {
-        return GameManager.ByNight(chanceByNight);
+        return GameManager.ByNight(appearChanceByNight);
     }
 
     void UpdateRevealed()

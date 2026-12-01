@@ -24,6 +24,16 @@ public class GameManager : MonoBehaviour
         return arr[Mathf.Clamp(Night, 0, arr.Length - 1)];
     }
 
+    // ⭐ 시간대 규칙 (구현노트 §15.31) — 귀신이 "몇 시부터" 나오고 "밤이 깊을수록" 세지는 것
+    //   startHourByNight: 밤별 시작 시각 (인덱스 = 밤, 값 = 시, 12시 = 0) → 그 시 전엔 쉼
+    //   aiAddByHour: 시간대별 AI 가산 (인덱스 = 시 0~6, 12시 = 0) → 원작 FNAF1처럼 2·3·4시에 +
+    public static bool HasStarted(int[] startHourByNight) => Hour >= ByNight(startHourByNight);
+    public static int ByHour(int[] arr)
+    {
+        if (arr == null || arr.Length == 0) return 0;
+        return arr[Mathf.Clamp(Hour, 0, arr.Length - 1)];
+    }
+
     // 게임 시각을 0~6으로 (12시 = 0, 1~5시 그대로, 밤 끝 = 6). 시간대 판정은 이걸 쓸 것.
     public static int Hour
     {
@@ -48,8 +58,12 @@ public class GameManager : MonoBehaviour
     public bool isNightOver = false;
     public bool isGameOver = false;
 
+    [Header("테스트 (에디터에서만)")]
+    public KeyCode debugSkipHourKey = KeyCode.F5;   // 누르면 1시간 건너뜀 — 밸런스 볼 때 4·5시 상황 빨리 보기
+
     private float elapsed = 0f;
     private float duration;   // 이번 밤 실제 길이
+    private int lastHour = -1;
 
     void Awake()
     {
@@ -82,6 +96,10 @@ public class GameManager : MonoBehaviour
     {
         if (isNightOver || isGameOver) return;
 
+        // 테스트: 1시간 건너뛰기 (빌드된 게임에선 안 눌림)
+        if (Application.isEditor && debugSkipHourKey != KeyCode.None && Input.GetKeyDown(debugSkipHourKey))
+            SkipTime(duration / 6f, "테스트 키");
+
         elapsed += Time.deltaTime;
 
         // 게임 시간 계산 (12시 → 6시)
@@ -94,6 +112,13 @@ public class GameManager : MonoBehaviour
         // 12시 시작 → 1,2,3,4,5,6시
         gameHour = (12 + hoursPassed);
         if (gameHour >= 13) gameHour -= 12;   // 12 다음은 1시
+
+        // 시가 바뀔 때만 로그 (시간대별 귀신 시작·가산 확인용)
+        if (Hour != lastHour)
+        {
+            lastHour = Hour;
+            if (Hour < 6) Debug.Log($"=== {gameHour}시 ({currentNight}일차) ===");
+        }
 
         // 임시 확인용 (1초마다 게임 시각 출력)
         //if (Mathf.FloorToInt(elapsed) != Mathf.FloorToInt(elapsed - Time.deltaTime))
@@ -116,11 +141,11 @@ public class GameManager : MonoBehaviour
 
     // 시계 건너뛰기 — 창고런 복귀 때 (기획서: 창고런 동안 밤 시계 정지 → 복귀 시 30초 점프, 구현노트 §15.26)
     //   창고런 동안엔 StorageRun이 이 컴포넌트를 꺼서 시계를 멈춤 (Update가 안 돎)
-    public void SkipTime(float seconds)
+    public void SkipTime(float seconds, string reason = "창고런 복귀")
     {
         if (isNightOver || isGameOver || seconds <= 0f) return;
         elapsed += seconds;   // 시·분은 다음 Update에서 다시 계산 (6시를 넘기면 그때 생존 처리)
-        Debug.Log($"밤 시계 {seconds:F0}초 건너뜀 (창고런 복귀)");
+        Debug.Log($"밤 시계 {seconds:F0}초 건너뜀 ({reason})");
     }
 
     // 게임오버 (즉사 귀신이 호출 — 나중에 연결)

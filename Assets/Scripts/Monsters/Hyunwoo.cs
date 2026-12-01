@@ -33,7 +33,23 @@ public class Hyunwoo : MonoBehaviour
     public int[] aiByNight = { 0, 0, 5, 6, 10, 13 };
     [Tooltip("테스트용: 0 이상이면 밤 상관없이 이 AI 사용. -1 = 끔(평소)")]
     public int testAiOverride = -1;
-    public int AI => (testAiOverride >= 0) ? testAiOverride : GameManager.ByNight(aiByNight);
+
+    [Header("시간대 (구현노트 §15.31 — 몇 시부터 나오고, 밤이 깊을수록 세짐)")]
+    [Tooltip("밤별 시작 시각 (인덱스 = 밤, 값 = 시, 12시 = 0). 그 시 전엔 쉼. 전부 12시~ (2일차 2~4시 빈도↑는 가산으로)")]
+    public int[] startHourByNight = { 0, 0, 0, 0, 0, 0 };
+    [Tooltip("시간대별 AI 가산 (인덱스 = 시, 12시 = 0 ~ 6시). 원작 FNAF1처럼 밤이 깊을수록 +")]
+    public int[] aiAddByHour = { 0, 0, 1, 2, 2, 2, 2 };
+    // 지금 AI = 밤별 AI + 시간대 가산 (시작 시각 전 = 0). 테스트 Override는 시간 상관없이 그 값
+    public int AI
+    {
+        get
+        {
+            if (testAiOverride >= 0) return testAiOverride;
+            int baseAi = GameManager.ByNight(aiByNight);
+            if (baseAi <= 0 || !GameManager.HasStarted(startHourByNight)) return 0;
+            return baseAi + GameManager.ByHour(aiAddByHour);
+        }
+    }
     public float cycleTime = 5f;
 
     [Header("퇴장 (기획서: 5시 이후 현우 퇴장 → 연호가 주역)")]
