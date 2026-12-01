@@ -73,8 +73,10 @@ public class StorageRun : MonoBehaviour
         cctv = FindAnyObjectByType<CCTVController>();
         jumpscare = FindAnyObjectByType<JumpscareOverlay>();
         if (breakerRoom == null) breakerRoom = FindAnyObjectByType<BreakerRoom>();
+        StorageVentCover.AttachMissing();   // 통로 환풍구 모델에 덮개 스크립트가 없으면 붙임 (12-01: 모델만 놓고 스크립트를 안 붙여서 안 열렸음)
 
         if (enterButton != null) enterButton.onClick.AddListener(EnterPassage);
+        ClickArea.Ensure(enterButton, "창고런 들어가기");   // 클릭 받을 그래픽이 없으면 투명 클릭 영역 (12-01: 글자 지워서 안 눌렸음)
 
         // 통로 그룹 = "들어가기 버튼이 들어 있는" Canvas Group이어야 함. 다른 그룹(예: 전기실 나가기 쪽)이 들어 있으면 바로잡음
         //   (11-27: 복사한 캔버스라 이름이 같아서 전기실 나가기 그룹이 들어가 있었음 → 전기실에서 나가기 버튼이 숨겨져 안 눌림)

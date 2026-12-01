@@ -7,7 +7,10 @@ using UnityEngine;
 //   1 깜빡: 가끔(8~20초마다) 지직 깜빡  (기획서의 "잠깐 시야 흐림"은 유저가 뺌 — 환기 오류 흐려짐이랑 겹쳐서)
 //   2 나감: 완전히 꺼짐
 // [배선 고장] WiringFailure가 SetPowerCut(true) → 단계 상관없이 꺼짐. 복구(RestoreAfterRepair) → 정상(0단계)으로.
-// [방전 암전] BatteryBlackout가 PowerOff() → 영구히 꺼짐.
+// [방전 암전] BatteryBlackout가 PowerOff() → 영구히 꺼짐 + **씬의 조명 전부 꺼짐** (12-01 유저:
+//   "현우 정전 때 꺼지는 건 관리실 내부 조명만, 방전 때는 전부 다") — 점프스케어용 귀신 조명·keepOnBlackout은 빼고.
+//   Light만 든 오브젝트는 "오브젝트째" 끔 → 다른 스크립트(창문앞 복도 깜빡임 등)가 Light를 다시 켜도 안 보임.
+//   다른 것(전등 모델·스크립트 등)이 같이 붙은 오브젝트면 Light 컴포넌트만 끔.
 //
 // ⚠️ 조명은 켜고 끄기(enabled)만 함 — 밝기·범위·색·위치는 절대 안 건드림. Phase 8에서 마음대로 조절해도 됨.
 // ⚠️ 라이트 Mode는 Realtime(또는 Mixed)이어야 꺼짐. Baked면 라이트맵에 구워져서 안 꺼짐.
@@ -21,6 +24,10 @@ public class RoomLights : MonoBehaviour
     [Header("관리실 조명 (비워두면 임시 천장등 자동 생성)")]
     [Tooltip("켜고 끄기만 함 — 밝기·범위·색은 안 건드림. Mode는 Realtime/Mixed여야 꺼짐. (경고등 Siren은 넣지 말 것)")]
     public Light[] lights;
+
+    [Header("배터리 방전 때 — 씬의 조명이 전부 꺼짐 (12-01 유저). 여기 넣은 것만 예외로 안 꺼짐")]
+    [Tooltip("점프스케어용 귀신(JumpscareActor) 아래 조명은 자동으로 빠짐")]
+    public Light[] keepOnBlackout;
 
     [Header("1스택: 가끔 깜빡")]
     public float flickerGapMin = 8f;       // 깜빡임 사이 간격 (랜덤)
@@ -102,6 +109,7 @@ public class RoomLights : MonoBehaviour
     {
         poweredOff = true;
         ApplyLights(false);
+        TurnOffAllLights();
     }
 
     // === 조명 ===
@@ -155,6 +163,40 @@ public class RoomLights : MonoBehaviour
         if (lights == null) return;
         foreach (var l in lights)
             if (l != null) l.enabled = on;
+    }
+
+    // 방전: 씬의 조명 전부 끔 (점프스케어용 귀신 조명·keepOnBlackout 제외) — 영구
+    void TurnOffAllLights()
+    {
+        int n = 0;
+        foreach (var l in FindObjectsByType<Light>(FindObjectsSortMode.None))
+        {
+            if (l == null || Keep(l)) continue;
+            if (LightOnlyObject(l)) l.gameObject.SetActive(false);   // 오브젝트째 — 다른 스크립트가 다시 켜도 안 보임
+            else l.enabled = false;
+            n++;
+        }
+        Debug.Log($"★ 방전 — 조명 전부 꺼짐 ({n}개)");
+    }
+
+    bool Keep(Light l)
+    {
+        if (l.GetComponentInParent<JumpscareActor>(true) != null) return true;   // 점프스케어 때 켜지는 귀신 조명
+        if (keepOnBlackout != null) foreach (var k in keepOnBlackout) if (k == l) return true;
+        return false;
+    }
+
+    // Light만 든 오브젝트인가 (Transform + Light + URP 조명 데이터, 자식 없음) — 오브젝트째 꺼도 다른 게 안 사라짐
+    static bool LightOnlyObject(Light l)
+    {
+        if (l.transform.childCount > 0) return false;
+        foreach (var c in l.GetComponents<Component>())
+        {
+            if (c == null || c is Transform || c is Light) continue;
+            if (c.GetType().Name == "UniversalAdditionalLightData") continue;
+            return false;
+        }
+        return true;
     }
 
     // === 임시 천장등 (조명 연결 안 했을 때) ===

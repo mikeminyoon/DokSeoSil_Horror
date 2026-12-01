@@ -261,6 +261,7 @@ public class BreakerRoom : MonoBehaviour
         }
 
         if (exitButton != null) exitButton.onClick.AddListener(OnExitClicked);
+        ClickArea.Ensure(exitButton, "전기실 나가기");   // 클릭 받을 그래픽이 없으면 투명 클릭 영역 (12-01: 글자 지워서 안 눌렸음)
 
         // 스파크 조명 모으기: 칸에 넣은 것 + 옛 칸 하나 + (칸이 비었으면) 이름이 spark로 시작하는 자식 Light
         var sparkList = new List<Light>();

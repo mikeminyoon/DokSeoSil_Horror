@@ -317,7 +317,7 @@ move_counter > 임계값 → 행동 굴림
 - 방전 암전 정지 목록에 추가됨.
 
 ### 4.18 관리실 조명 (RoomLights.cs) + 배선 고장 (WiringFailure.cs) — 1차 (구현노트 §15.18)
-- **RoomLights:** 단계 0 정상 / 1 깜빡(8~20초마다) / 2 나감. `SetPowerCut`(배선 고장) / `RestoreAfterRepair`(정상으로) / `PowerOff`(방전, 영구).
+- **RoomLights:** 단계 0 정상 / 1 깜빡(8~20초마다) / 2 나감. `SetPowerCut`(배선 고장) / `RestoreAfterRepair`(정상으로) / `PowerOff`(방전, 영구). ⭐ **조명 규칙(12-01 유저): 배선 고장 = 관리실 조명(`lights`)만 / 방전 = 씬의 조명 전부**(`PowerOff`, 점프스케어 귀신 조명·`keepOnBlackout` 예외, Light만 든 오브젝트는 오브젝트째).
   - ⭐ **켜고 끄기(enabled)만** — 밝기·범위·색·위치 안 건드림. **라이트 Mode는 Realtime/Mixed**(Baked는 안 꺼짐). `lights` 비우면 임시 천장등 자동 생성 — 지금은 유저가 만든 `Lights/Real Light`가 연결돼 있음. 환풍구 불빛·Siren은 넣지 말 것(Siren은 오브젝트 켜둔 채 Light 컴포넌트만 꺼둠 — 오브젝트를 끄면 VentAlarm 경고등이 안 나옴).
 - **WiringFailure:** `Begin(이유)` → 관리실 전기 나감(조명·환풍구 불빛·CCTV·모니터·패널·시계·환기 경보 꺼짐, 셔터 열린 채 멈춤, **비상 종만 살아있음**, 귀신 계속 움직임, 연호 흉포). 밤당 1회.
   - **복구 = 창고런에서 브레이커 전부 수리 → `StorageRun`이 `Repair()`** → 조명 정상 + 시계 분 고장 수리. **20초 자동 복구는 삭제**(11-27 유저 — 창고런 전 임시방편이었음). 안 가면 안 고쳐짐.
@@ -329,7 +329,7 @@ move_counter > 임계값 → 행동 굴림
 - 셔터·모니터·시계에 `PowerOn()` 있음(배선 복구 전용 — 방전 땐 안 부름). `PowerOff()`는 둘이 같이 씀.
 
 ### 4.19 창고런 (StorageRun.cs + BreakerRoom.cs + YunseokSounds.cs) — 1·2단계 (구현노트 §15.26~28)
-- **흐름:** 배선 고장 → 후면(zone 3)을 볼 때만 통로 "들어가기" 버튼(`passageGroup`/`enterButton`, OnClick은 코드가 연결) → 페이드(0.6초, 코드가 덮개 생성 sortingOrder 120) → **관리실 멈춤** → 카메라를 전기실 `roomView`로 → 브레이커 전부 수리 → "나가기" → 페이드 → 카메라 원래 자리 → `WiringFailure.Repair()` → 멈춤 풀기 → `GameManager.SkipTime(30)`.
+- **흐름:** 배선 고장 → 후면(zone 3)을 볼 때만 통로 "들어가기" 버튼(`passageGroup`/`enterButton`, OnClick은 코드가 연결) — ⚠️ 버튼에 클릭 받을 그래픽(Image/글자)이 없으면 안 눌림 → `ClickArea.Ensure`가 투명 Image로 자동 보완(12-01: Image 끄고 글자 지워서 들어가기·나가기 둘 다 안 눌렸음) → 페이드(0.6초, 코드가 덮개 생성 sortingOrder 120) → **관리실 멈춤** → 카메라를 전기실 `roomView`로 → 브레이커 전부 수리 → "나가기" → 페이드 → 카메라 원래 자리 → `WiringFailure.Repair()` → 멈춤 풀기 → `GameManager.SkipTime(30)`.
 - **멈춤 = 컴포넌트 끄기:** 귀신(현승·현우·연호·흉포·김욱·준영), Audio/Camera/VentilationSystem, BatteryManager, GameManager(밤 시계), ScreenTransitionDetector, View/CCTV/Panel/Shutter 컨트롤러, EmergencyBell. **켜져 있던 것만 기억했다가 그것만 다시 켬.** 코루틴·Invoke 쓰는 귀신이 없어서 깔끔하게 멈춤(새 귀신에 코루틴 쓰면 멈춤이 안 되니 주의). 연호는 `OnEnable`에서 창문 깜빡임·실루엣 복구.
 - **잔상(점프스케어) 중·방전·6시엔 못 들어감** — 잔상이 끝날 때 조작 컴포넌트를 다시 켜서 전기실 카메라가 엉키기 때문.
 - **전기실(BreakerRoom):** 마우스 화면 아래 새로 진입 = 패널 올림/내림(CCTV와 같은 조작, `bottomZone` 0.12) → 카메라 `panelView`↔`roomView` Lerp. 패널이 다 올라왔을 때(`fullyIn`)만 `panelGroup` 눌림. 브레이커: **왼쪽 버튼을 누른 채 마우스가 RESTART 위에 있으면** 오름(`holdTime` 3초 — 원작처럼 어디서 눌렀든 끌어오면 오르고, 누른 채 벗어나면 내려감. 버튼 이벤트 대신 매 프레임 EventSystem 레이캐스트로 직접 확인), 마우스 아래가 아니면 패널 열림·닫힘 상관없이 `decayPerSecond` 8%/초로 깎임. 전부 수리해야 `exitButton` 켜짐. 브레이커 칸 비우면 Canvas Group 아래 이름 `Breaker*` 버튼 자동(이름순), 진행 막대 = 자식 Image `Fill`(Filled/Horizontal로 자동 설정), 나가기 = 이름에 `Exit`.
@@ -383,7 +383,7 @@ move_counter > 임계값 → 행동 굴림
 ### 시스템 (등뼈)
 8. ~~창고런 = 전기실(윤석)만~~ → **완료**(1단계 54b79e8, 2단계 146037f, 유저 테스트 OK — 4.19, 구현노트 §15.26~29). 전기실 모델(주름관·큰 장비·빨간 램프 패널·천장 등)도 들어감.
    - **⭐ 남은 것 = 태블릿 UI 추가**(유저 11-30 — 할 일 목록에 적어두라고 함): 전기실 브레이커 패널 화면을 태블릿 UI로(원작 SL 패널처럼). `BreakerRoom`의 UI 훅(`dangerBlocks`·`dangerFill`·`breakerIcons`·`numberColumn`)에 연결 + 브레이커 버튼 초록(Pressed) 색을 우리 코드가 직접 칠하기(§15.28 — 유니티 버튼 색이 누른 채 나갔다 오면 꺼지는 문제).
-   - ~~창고런 환풍구 모델링~~ → **완료(12-01, §15.38)**: `Office_StorageVent`(자식 `Vent_Cover`) + **`StorageVentCover.cs`를 모델에 붙임** — 정전 중(창고 갈 수 있을 때)만 덮개가 방 쪽으로 툭 떨어져 열림, 복구되면 닫힘. (옛 메모: 후면(zone 3) 창고 통로 환풍구를 Blender로. **창고에 갈 수 있을 때만 열려 있는 모델** — 평소엔 닫힘, 정전 중 통로 "들어가기" 버튼이 보이는 조건(`StorageRun`)일 때만 열림. 뚜껑(덮개)을 따로 떼어 만들어야 열고 닫기 가능.)
+   - ~~창고런 환풍구 모델링~~ → **완료(12-01, §15.38)**: `Office_StorageVent`(자식 `Vent_Cover`) + **`StorageVentCover.cs`** — 정전 중(창고 갈 수 있을 때)만 덮개가 방 쪽으로 툭 떨어져 열림, 복구되면 닫힘. 모델만 놓으면 `StorageRun`이 시작할 때 자동으로 붙임(12-01 — 안 붙여서 안 열렸음, 부모 이름 `Office_StorageVent…`만 — 이름만 보다가 Vents에 붙어 현우 환풍구 불빛을 켠 적 있음). **열려 있는 동안 조명 켜짐** — 모델 자식 Light 또는 이름 `StorageVentLight…`인 Light 자동. (옛 메모: 후면(zone 3) 창고 통로 환풍구를 Blender로. **창고에 갈 수 있을 때만 열려 있는 모델** — 평소엔 닫힘, 정전 중 통로 "들어가기" 버튼이 보이는 조건(`StorageRun`)일 때만 열림. 뚜껑(덮개)을 따로 떼어 만들어야 열고 닫기 가능.)
    - 그 밖엔 Phase 8(윤석 점프스케어 애니·진짜 키득/달래기 소리·램프 Bloom/빨간 조명)과 밸런스 숫자뿐.
 9. ~~환기 에러~~ → 완료(4.14). 김욱·준영 원인, 연호 흉포, 경보까지 연결됨.
 
