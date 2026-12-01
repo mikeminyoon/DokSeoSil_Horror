@@ -29,10 +29,18 @@ public class MonitorDisplay : MonoBehaviour
     [Range(0, 255)] public int storageSpeckMax = 190;
     public float storageInterval = 0.08f;                   // 화면 갱신 간격 (클수록 느리게 깜빡)
 
-    [Header("화면 글자 (유저가 만든 글자 오브젝트 — 비우면 이름으로 자동: 'Audio Failure' / 'Audio Only')")]
+    [Header("화면 글자 (유저가 만든 글자 오브젝트 — 비우면 이름으로 자동: 'Audio Failure' / 'Audio Only' / 'Camera Failure' / 'Vent Error')")]
     public GameObject audioFailureLabel;   // 오디오 고장 중 CCTV 화면에 "AUDIO FAILURE" (12-01 유저)
     public GameObject audioOnlyLabel;      // CAM07(창고)을 볼 때 "AUDIO ONLY" (12-01 유저)
+    public GameObject cameraErrorLabel;    // 카메라 고장 중 (12-01 유저)
+    public GameObject ventErrorLabel;      // 환기 오류 중 (12-01 유저)
     public AudioSystem audioSystem;        // 비우면 자동으로 찾음
+    public VentilationSystem ventSystem;   // 비우면 자동으로 찾음
+
+    [Header("오류 글자 깜빡임 (오디오·카메라·환기 오류 — 12-01 유저)")]
+    public float labelBlinkOn = 0.6f;      // 켜져 있는 시간
+    public float labelBlinkOff = 0.4f;     // 꺼져 있는 시간
+    public bool blinkAudioOnly = false;    // AUDIO ONLY도 깜빡일지 (오류가 아니라 기본은 계속 켜짐)
 
     [Header("스태틱 설정")]
     public int staticSize = 128;
@@ -71,8 +79,16 @@ public class MonitorDisplay : MonoBehaviour
             cameraSystem = FindAnyObjectByType<CameraSystem>();   // Inspector 연결 안 해도 작동 (연결 누락으로 고장 화면이 안 뜬 적 있음)
         if (audioSystem == null)
             audioSystem = FindAnyObjectByType<AudioSystem>();
+        if (ventSystem == null)
+            ventSystem = FindAnyObjectByType<VentilationSystem>();
         if (audioFailureLabel == null) audioFailureLabel = FindLabel("audiofailure");
         if (audioOnlyLabel == null) audioOnlyLabel = FindLabel("audioonly");
+        if (cameraErrorLabel == null) cameraErrorLabel = FindLabel("camerafailure") ?? FindLabel("cameraerror");
+        if (ventErrorLabel == null) ventErrorLabel = FindLabel("venterror") ?? FindLabel("ventilationerror");
+        FixCopiedBatteryText(audioFailureLabel);
+        FixCopiedBatteryText(audioOnlyLabel);
+        FixCopiedBatteryText(cameraErrorLabel);
+        FixCopiedBatteryText(ventErrorLabel);
 
         ApplyButtonState();  // 시작 시 버튼 상태 반영
         UpdateLabels();      // 글자는 숨기고 시작
@@ -89,14 +105,34 @@ public class MonitorDisplay : MonoBehaviour
         return null;
     }
 
-    // 화면 글자: AUDIO FAILURE = CCTV 켜짐 + 오디오 고장 / AUDIO ONLY = CCTV 켜짐 + CAM07 + 카메라 고장 아님
+    // 배터리 글자를 복사해서 만든 글자엔 BatteryDisplay가 따라 붙어 있어서 글자가 배터리 %로 덮어써짐 (12-01 실제로 겪음)
+    //   → 그 스크립트만 끄고 글자는 원래대로. Inspector에서 Remove Component 해 두면 이 경고도 안 뜸
+    static void FixCopiedBatteryText(GameObject label)
+    {
+        if (label == null) return;
+        var bd = label.GetComponent<BatteryDisplay>();
+        if (bd == null) return;
+        bd.enabled = false;
+        var tmp = label.GetComponent<TMPro.TMP_Text>();
+        if (tmp != null) tmp.enabled = true;
+        Debug.LogWarning($"화면 글자 '{label.name}'에 BatteryDisplay가 붙어 있어서 껐음 (배터리 %로 덮어씀) — Inspector에서 Remove Component 해줘");
+    }
+
+    // 화면 글자 (전부 CCTV 켜진 동안만):
+    //   AUDIO FAILURE = 오디오 고장 / CAMERA = 카메라 고장 / VENT = 환기 오류 — 셋 다 깜빡임
+    //   AUDIO ONLY = CAM07 + 카메라 고장 아님 + 전환 노이즈 끝난 뒤(Active) (기본은 계속 켜짐 — 12-01 유저: 노이즈 중엔 안 뜨게)
     void UpdateLabels()
     {
         bool screenOn = !poweredOff && cctv != null && cctv.isCameraDown;
         bool audioBroken = audioSystem != null && audioSystem.IsAudioBroken();
         bool camBroken = cameraSystem != null && cameraSystem.IsCameraBroken();
-        SetLabel(audioFailureLabel, screenOn && audioBroken);
-        SetLabel(audioOnlyLabel, screenOn && !camBroken && currentRoom == storageRoomIndex);
+        bool ventBroken = ventSystem != null && ventSystem.IsVentBroken();
+        float period = Mathf.Max(0.05f, labelBlinkOn + labelBlinkOff);
+        bool blinkOn = (Time.time % period) < labelBlinkOn;
+        SetLabel(audioFailureLabel, screenOn && audioBroken && blinkOn);
+        SetLabel(cameraErrorLabel, screenOn && camBroken && blinkOn);
+        SetLabel(ventErrorLabel, screenOn && ventBroken && blinkOn);
+        SetLabel(audioOnlyLabel, screenOn && !camBroken && state == State.Active && currentRoom == storageRoomIndex && (!blinkAudioOnly || blinkOn));
     }
 
     static void SetLabel(GameObject go, bool on)

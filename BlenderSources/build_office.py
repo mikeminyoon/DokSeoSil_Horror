@@ -212,3 +212,65 @@ def wire_floor_coil(g):
 
 def build_more(g):
     return [wire_loop(g), wire_dangle_pair(g), wire_sag_bundle(g), wire_ceiling_run(g), wire_corner(g), wire_floor_coil(g)]
+
+
+# ===================== 12-01 창고런 환풍구 =====================
+def storage_vent(g):
+    """관리실 뒤 창고 통로 환풍구 (벽, 원점 = 벽·바닥 가운데) — 벽에서 방 안쪽으로 튀어나온 상자(깊이 0.45m)
+       ⚠️ 구멍을 벽 속으로 파면 실제 벽 면이 앞을 막아서 안 보임 → 방 쪽으로 튀어나온 상자 + 깜깜한 안쪽
+       덮개 = 자식 Vent_Cover (원점 = 아래쪽 경첩선) — StorageVentCover가 정전 중에 방 쪽으로 툭 떨어뜨려 엶"""
+    OB = g["OB"]; S, D = g["STEEL"], g["DARK"]
+    o = OB(g)
+    W, H, DEP = 0.42, 0.74, 0.42          # 상자 반폭 / 높이 / 깊이
+    t = 0.02
+    o.box(-W, W, -DEP, 0.0, 0.0, t, S, 0.003)                  # 바닥판
+    o.box(-W, W, -DEP, 0.0, H - t, H, S, 0.003)                # 윗판
+    o.box(-W, -W + t, -DEP, 0.0, t, H - t, S)                  # 왼판
+    o.box(W - t, W, -DEP, 0.0, t, H - t, S)                    # 오른판
+    # 안쪽 = 깜깜 (안감 + 뒷면)
+    e = 0.002
+    o.box(-W + t, W - t, -DEP, -e, t, t + e, D)                # 바닥 안감
+    o.box(-W + t, W - t, -DEP, -e, H - t - e, H - t, D)        # 윗판 안감
+    o.box(-W + t, -W + t + e, -DEP, -e, t, H - t, D)           # 왼 안감
+    o.box(W - t - e, W - t, -DEP, -e, t, H - t, D)             # 오른 안감
+    o.box(-W + t, W - t, -0.02, -e, t, H - t, g["VOID"])       # 뒷면 = 완전 검정 (끝이 안 보이는 통로처럼)
+    # 앞 테두리 (구멍 0.68 x 0.58, 바닥에서 8cm)
+    ox, oz0, oz1 = 0.34, 0.08, 0.66
+    fy0, fy1 = -DEP - 0.03, -DEP
+    o.box(-0.44, 0.44, fy0, fy1, oz1, 0.76, S, 0.004)          # 위
+    o.box(-0.44, 0.44, fy0, fy1, 0.0, oz0, S, 0.004)           # 아래
+    o.box(-0.44, -ox, fy0, fy1, oz0, oz1, S, 0.004)            # 왼
+    o.box(ox, 0.44, fy0, fy1, oz0, oz1, S, 0.004)              # 오른
+    for x in (-0.39, 0.39):
+        for z in (0.04, 0.71):
+            o.screw(x, fy0, z, 0.01)
+    for x in (-0.30, 0.30):                                    # 경첩 받이 (아래 테두리 위)
+        o.cyl((x - 0.03, fy0 - 0.012, oz0 + 0.002), (x + 0.03, fy0 - 0.012, oz0 + 0.002), 0.011, S, 10)
+    root = o.to_object("Office_StorageVent")
+
+    # 덮개 (원점 = 아래 경첩선: 앞 테두리 바로 앞, 구멍 아래 끝 높이) — 경첩 기준 좌표로 만듦
+    hy, hz = fy0 - 0.012, oz0 + 0.002
+    c = OB(g)
+    cw, ch, ct = 0.355, 0.60, 0.015                            # 반폭 / 높이 / 두께 (구멍보다 살짝 큼)
+    c.box(-cw, cw, -ct / 2, ct / 2, 0.0, 0.035, S, 0.002)      # 테두리 아래
+    c.box(-cw, cw, -ct / 2, ct / 2, ch - 0.035, ch, S, 0.002)  # 위
+    c.box(-cw, -cw + 0.035, -ct / 2, ct / 2, 0.035, ch - 0.035, S, 0.002)   # 왼
+    c.box(cw - 0.035, cw, -ct / 2, ct / 2, 0.035, ch - 0.035, S, 0.002)     # 오른
+    c.box(-cw + 0.035, cw - 0.035, ct / 2 - 0.002, ct / 2, 0.035, ch - 0.035, D)   # 뒤 바탕 (틈으로 어둡게)
+    n = 10
+    for k in range(n):                                         # 비스듬한 날개 (루버)
+        z = 0.035 + (ch - 0.07) * (k + 0.5) / n
+        M = g["Matrix"].Translation((0.0, 0.0, z)) @ g["Matrix"].Rotation(math.radians(-35), 4, "X") @ \
+            g["Matrix"].Diagonal(((cw - 0.035) * 2, 0.04, 0.004, 1))
+        vs = g["bmesh"].ops.create_cube(c.bm, size=1.0, matrix=M)["verts"]
+        c._set(vs, S)
+    for x in (-0.30, 0.30):                                    # 경첩 고리
+        c.cyl((x - 0.025, 0.0, 0.0), (x + 0.025, 0.0, 0.0), 0.012, S, 10)
+    c.box(-0.04, 0.04, -ct / 2 - 0.012, -ct / 2, ch - 0.06, ch - 0.02, S, 0.003)   # 손잡이(위쪽 가운데)
+    cov = c.to_object("Vent_Cover", parent=root)
+    cov.location = (0.0, hy, hz)
+    return root
+
+
+def build_vent(g):
+    return [storage_vent(g)]

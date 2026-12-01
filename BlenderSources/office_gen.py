@@ -7,8 +7,8 @@
 import bpy, bmesh, math
 from mathutils import Vector, Matrix
 
-STEEL, CERAMIC, HAZARD, RUBBER, DARK, COPPER = range(6)
-MAT_NAMES = ["Office_Steel", "Office_Ceramic", "Office_Hazard", "Conduit_Rubber", "Elec_MetalDark", "Office_Copper"]
+STEEL, CERAMIC, HAZARD, RUBBER, DARK, COPPER, VOID = range(7)
+MAT_NAMES = ["Office_Steel", "Office_Ceramic", "Office_Hazard", "Conduit_Rubber", "Elec_MetalDark", "Office_Copper", "Office_Void"]
 HAZARD_FILE = None        # build 스크립트가 경로를 넣음
 HAZARD_ASPECT = 4.0       # 줄무늬 그림 가로:세로 (512x128)
 
@@ -24,6 +24,7 @@ def materials():
         "Conduit_Rubber": dict(base=(0.012, 0.013, 0.016), metal=0.0, rough=0.32),
         "Elec_MetalDark": dict(base=(0.03, 0.035, 0.04), metal=0.3, rough=0.7),
         "Office_Copper": dict(base=(0.55, 0.25, 0.12), metal=1.0, rough=0.35),
+        "Office_Void": dict(base=(0.0, 0.0, 0.0), metal=0.0, rough=1.0),        # 완전 검정 (끝이 안 보이는 구멍)
     }
     out = []
     for name in MAT_NAMES:

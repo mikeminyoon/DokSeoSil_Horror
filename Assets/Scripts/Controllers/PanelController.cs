@@ -41,6 +41,10 @@ public class PanelController : MonoBehaviour
     // 전체 리셋 진행 중인가 (ResetPanelMenu가 "reboot all" 옆에만 rebooting 띄울 때 씀)
     public bool IsResettingAll => resetAllActive;
 
+    // 카메라 집 자리 (플레이어 기준) — 점프스케어가 카메라를 여기로 되돌려 놓고 시작함 (JumpscareDirector)
+    public Vector3 HomeLocalPos => homeLocalPos;
+    public Quaternion HomeLocalRot => homeLocalRot;
+
     // 리셋은 한 번에 하나만 (원작 FNAF3 정비 패널 규칙) — 개별이든 전체든 진행 중이면 다른 리셋 버튼은 안 먹힘.
     // 각 시스템의 StartReset()이 이걸 보고 거절함.
     public bool IsBusy => AnySystemResetting();

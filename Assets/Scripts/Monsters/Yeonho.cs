@@ -572,7 +572,7 @@ public class Yeonho : MonoBehaviour
     {
         if (!enabled) return;
         if (state == State.Peeking || state == State.Inside)
-            RequestKill("시야 상실 — 환기 흐려짐");
+            RequestKill("시야 상실 — 화면 어두워짐 (환기 흐려짐·점프스케어)");
     }
 
     // 다른 귀신 잔상(점프스케어)이 시작되는 순간 = 시야 상실

@@ -135,6 +135,10 @@ public class CCTVController : MonoBehaviour
 
     public bool GetReturning() { return returning; }
 
+    // 카메라 집 자리 (플레이어 기준) — 점프스케어가 카메라를 여기로 되돌려 놓고 시작함 (JumpscareDirector)
+    public Vector3 HomeLocalPos => homeLocalPos;
+    public Quaternion HomeLocalRot => homeLocalRot;
+
     public void CancelReturn()
     {
         returning = false;

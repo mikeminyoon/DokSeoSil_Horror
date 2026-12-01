@@ -91,7 +91,9 @@ public class Hyunwoo : MonoBehaviour
     public ShutterController shutter;        // 셔터 닫힘·불빛 상태 읽기
     public ViewController viewController;    // 시야 구역 읽기 (등 뒤 갑툭튀 감지)
     public ScreenTransitionDetector transitionDetector;   // 화면 전환 → 등 뒤로
-    public JumpscareOverlay jumpscare;       // 침투 당했을 때 잔상
+    public JumpscareOverlay jumpscare;       // 침투 당했을 때 잔상 (점프스케어용 현우가 없을 때 빨간 화면)
+    [Tooltip("점프스케어용 현우 (JumpscareActor, ghostId Hyunwoo) — 비우면 자동으로 찾음. 없으면 예전 빨간 화면")]
+    public JumpscareActor jumpscareActor;
     public Animator animator;                // 포즈 전환 (앉음/매달림/벤트입구)
     public int ventZone = 2;                 // 환풍구 구역 번호
 
@@ -136,6 +138,9 @@ public class Hyunwoo : MonoBehaviour
         if (viewController == null) viewController = FindAnyObjectByType<ViewController>();
         if (transitionDetector == null) transitionDetector = FindAnyObjectByType<ScreenTransitionDetector>();
         if (jumpscare == null) jumpscare = FindAnyObjectByType<JumpscareOverlay>();
+        if (jumpscareActor == null)
+            foreach (var act in FindObjectsByType<JumpscareActor>(FindObjectsInactive.Include))
+                if (act.ghostId == "Hyunwoo") { jumpscareActor = act; break; }
         if (animator == null) animator = GetComponent<Animator>();
         if (roomLights == null) roomLights = RoomLights.GetOrCreate();
         if (wiring == null) wiring = WiringFailure.GetOrCreate();
@@ -419,7 +424,7 @@ public class Hyunwoo : MonoBehaviour
     {
         if (GameManager.Night < stackFromNight || stacksSpent)
         {
-            if (jumpscare != null) jumpscare.Play();   // 잔상 연출 (등 뒤 갑툭튀 애니는 Phase 8)
+            PlayJumpscare();
             if (BatteryManager.Instance != null) BatteryManager.Instance.Drain(earlyNightBatteryCost);
             string why = stacksSpent ? "오늘 배선 고장 이미 냄" : $"{GameManager.Night}일차";
             Debug.Log($"★★ 현우 갑툭튀! ({why}) 스택 대신 배터리 -{earlyNightBatteryCost:F0} — {reason}");
@@ -433,9 +438,17 @@ public class Hyunwoo : MonoBehaviour
         // ⚠️ 후폭풍을 잔상보다 먼저: 배선 고장이 패널을 강제로 닫으면서 시야 회전을 다시 켜는데,
         //    잔상(Play)이 그 뒤에 와야 잔상 동안 조작 잠금이 유지됨
         ApplyStackEffect(stackCount);
-        if (jumpscare != null) jumpscare.Play();
+        PlayJumpscare();
 
         ResetToStart();
+    }
+
+    // 점프스케어 (구현노트 §15.39): 점프스케어용 현우가 있으면 3D 점프스케어(환풍구 쪽으로 고개 휙 → 덮침 → 잔상),
+    //   없으면 예전 빨간 화면. 둘 다 조작 잠금·"재생 중"은 같음
+    void PlayJumpscare()
+    {
+        if (jumpscareActor != null && JumpscareDirector.GetOrCreate().Play(jumpscareActor)) return;
+        if (jumpscare != null) jumpscare.Play();
     }
 
     // 스택별 후폭풍 (기획서 §4.4 + 구현노트 §12.2 — 2스택은 CCTV 노이즈 → 조명 나감으로 변경됨)
