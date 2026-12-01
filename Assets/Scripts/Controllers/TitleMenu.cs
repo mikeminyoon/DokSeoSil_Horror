@@ -98,7 +98,9 @@ public class TitleMenu : MonoBehaviour
     {
         if (Input.GetKeyDown(KeyCode.Escape)) { GameSession.Quit(); return; }
 
-        t += Time.unscaledDeltaTime;
+        // 한 프레임 최대 0.05초 — 씬을 막 불러온 첫 프레임은 로딩 때문에 시간이 크게 튀어서
+        // 카드 모드(6시 → 다음 밤)에서 노이즈가 한두 프레임 만에 지나가 버렸음 (12-01 유저 발견)
+        t += Mathf.Min(Time.unscaledDeltaTime, 0.05f);
         switch (phase)
         {
             case Phase.Noise:

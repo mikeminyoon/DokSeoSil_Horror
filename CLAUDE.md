@@ -20,6 +20,7 @@
   - **저장 규칙:** `.blend` 원본·생성 스크립트 = 프로젝트 루트 `BlenderSources/`(Assets 밖 → Unity가 안 건드림, `.blend`는 git-lfs) / 게임용 FBX = `Assets/Models/<장소>/` / 공용 머티리얼 = `Assets/Models/<장소>/Materials/`. FBX `.meta`에 머티리얼 연결(externalObjects)을 미리 써서 넣음 → Unity에서 따로 연결할 필요 없음. 내보내기: 원점 = 바닥, 실제 크기(1 = 1m), Forward -Z / Up Y + Apply Transform(Unity에서 회전 0·크기 1).
   - **전기실 주름관 (11-30):** `BlenderSources/ElectricRoom_Conduits.blend` + `conduit_gen.py`(경로 점 + 굵기 → 주름관·금속 커프·벽 클램프) + `build_conduits.py`(세트 13종). FBX 13개 = `Assets/Models/ElectricRoom/Conduits/` — Hang(S자)·Loop(U자)·Wall(벽+클램프) × Thin 3.5/Mid 7/Thick 11cm + Bundle_3·5 + Curtain_01·02(폭 1.5m 덩어리). 머티리얼 3개 Conduit_Rubber/Metal/Inner. 높이는 천장 3.3m 기준, 벽 모델은 벽 = 모델 뒤(-Z), 방 안쪽 = +Z. (가져오기 배율 1 — 유저가 씬에서 일부를 0.85 등으로 줄여 배치함)
   - **전기실 큰 장비 (11-30):** `BlenderSources/ElectricRoom_Equipment.blend` + `equip_gen.py`(박스·원통·스티커 조립) + `build_equipment.py` + `make_decals.py`(한글 스티커 아틀라스 — `uv run --with pillow`로 실행, 애플 SD 산돌고딕 Neo). FBX 6개 = `Assets/Models/ElectricRoom/Equipment/` — ControlCabinet(바닥, 원점 = 바닥) / JunctionBox·JunctionBox_Piped·ControlPanel·BreakerPanel(장식)·AccessPanel(벽, 원점 = 뒷면 한가운데). ⭐ **유저 결정: 가져오기 배율 0.85**(.meta `globalScale`, Blender에선 실제 크기로 만듦) → Scale 1로 놓으면 실제의 0.85배. 머티리얼 7개 `Elec_*`(LampGreen/Red·Display는 발광), 스티커 아틀라스 `Textures/ElecDecals.png`. 표지는 한국식(유저 결정). 움직이는 부품 분리 안 함(유저 — 어차피 안 보임). 남은 것: 작은 장치(계기·밸브·스위치·단말기·표시등·환풍기)·구조물(케이블 트레이·금속관·클램프·받침대·표지판 2종).
+  - **관리실 퓨즈함 + 전선 (12-01, 구현노트 §15.35):** `Office_Props.blend` + `office_gen.py` + `build_office.py` + `make_hazard.py`. FBX = `Assets/Models/Office/Props/`(배율 0.85) — `Office_FusePanel`(자식 Fuse_1~3, **`FuseIndicator.cs`를 붙이면 현우 스택마다 하나씩 사라짐**) + 전선 11종(Drop·Run·Sag·Bundle·Dangle + 12-01 추가 Loop·DanglePair·SagBundle·CeilingRun·Corner·FloorCoil). 원점: 벽 모델 = 뒷면/벽, 천장 모델 = 천장 점. **흔들림 = `CableSway.cs`**(Pendulum: Loop·Dangle·DanglePair / Swing: Sag·SagBundle, §15.36) — 흔드는 전선은 Static 금지. **스파크 = `SparkBurst.cs`**(빈 오브젝트에 붙이면 파티클 자동 생성, `autoLoop`로 혼자 지지직 + `flashLight`, 재질 `Resources/Effects/Spark_Additive`, §15.37).
   - **빨간 램프 패널 + 천장 등 (11-30, 구현노트 §15.29):** `build_props.py` → `Elec_LampPanel`(바닥에 섬, 원점 = 바닥) + **`BreakerStatusLamps.cs`를 모델에 붙임**: 정전 중 빨강 깜빡 / 다 고치면 초록(`Panel_Lamp` 재질 칸만 MaterialPropertyBlock으로). Bloom·빨간 조명은 Phase 8. `Elec_CeilingLight_Long/Short` = 꺼진 장식 등(원점 = 천장 붙는 점), 전기실만.
 - **작업 언어:** 반드시 **한국어**
 - **레포:** https://github.com/mikeminyoon/DokSeoSil_Horror.git (private, git-lfs, 세션 끝마다 commit/push)
@@ -130,7 +131,7 @@ ViewController 100 → CCTV 200 → Panel 300. (GameManager는 기본 순서지�
   - **Behind:** 시야 구역이 **환풍구 말고 다른 곳으로 바뀌는 순간** 갑툭튀 → GetHit(스택+1). 환풍구 쪽으로 돌리는 건 안전. `behindAttackTime`(0 = 끔, 유저 설계대로) 켜면 고개 안 돌려도 N초 뒤 갑툭튀.
   - **격퇴와 등 뒤로가 똑같이 보임**(빈 환풍구) = 심리전 — 유저 설계.
 - 밤별 `aiByNight` {0,0,5,6,10,13} (1일 비활성). **5시 퇴장**(`leaveHour`, 이동 중일 때 허공으로). **2일차는 스택 대신 배터리 -15**(`stackFromNight` 3, `earlyNightBatteryCost`).
-- **stackCount 후폭풍 (3일차~, 구현노트 §15.18):** 1 = 관리실 조명 가끔 깜빡(기획서의 "잠깐 시야 흐림"은 유저가 플레이 후 뺌 — 환기 오류 흐려짐이랑 겹침) / 2 = 조명 나감 / 3 = **배선 고장**(`WiringFailure`, 밤당 1회). 조명은 **단계식**(2가 1을 덮어씀). **+ 1스택부터 시계 분 고장**(쌓이는 효과 — 2스택에도 남음, 배선 복구 때 수리, §15.22). 배선 고장 낸 뒤 또 당하면 배터리 -15(`stacksSpent`). **후폭풍을 잔상(jumpscare.Play)보다 먼저** 부름 — 순서 바꾸면 잔상 중 시야 회전 잠금이 풀림.
+- **stackCount 후폭풍 (3일차~, 구현노트 §15.18 → 12-01 §15.35):** **스택마다 관리실 퓨즈함 퓨즈 1개씩 사라짐**(`FuseIndicator`, 복구해도 안 돌아옴) / 1 = ~~관리실 조명 깜빡~~(12-01 뺌 — 연호 창문 깜빡임과 헷갈림) / 2 = 조명 나감 / 3 = **배선 고장**(`WiringFailure`, 밤당 1회). 조명은 **단계식**(2가 1을 덮어씀). **+ 1스택부터 시계 분 고장**(쌓이는 효과 — 2스택에도 남음, 배선 복구 때 수리, §15.22). 배선 고장 낸 뒤 또 당하면 배터리 -15(`stacksSpent`). **후폭풍을 잔상(jumpscare.Play)보다 먼저** 부름 — 순서 바꾸면 잔상 중 시야 회전 잠금이 풀림.
 - 2스택 효과는 원래 "CCTV 노이즈"였으나 카메라 에러와 겹쳐서 **"조명 나감"으로 변경됨**(구현노트 §12.2). **환풍구 불빛은 배선 고장 때 말고는 안 건드림**(유저 결정 — §12.2의 "불빛 확인 방해"는 안 함).
 - 테스트: 플레이 중 Inspector에서 `stackCount`를 0/1/2로 놓고 한 번 당하면 다음 단계 효과가 나옴.
 - **Animator PoseNode(Integer)**: 1=Sit, 2=Hanging, 4=InVent(크롤링 변형). AnyState 전환, MoveToNode에서 `SetInteger("PoseNode", index)`.
@@ -155,7 +156,8 @@ ViewController 100 → CCTV 200 → Panel 300. (GameManager는 기본 순서지�
 
 ### 4.5 MonitorDisplay.cs — COMPLETE (현재 방 관리 = 여기)
 - 상태 enum: Off / Switching / Active. **currentRoom**(지금 보는 방 인덱스, roomFeeds 기준).
-- `SwitchRoom(idx)`(버튼 호출), `GhostMoveStatic()`(귀신 이동 시 스태틱), buttonGroup(CanvasGroup, 방 전환 버튼 묶음).
+- `SwitchRoom(idx)`(버튼 호출), `GhostMoveStatic()`(귀신 이동 시 스태틱), buttonGroup(CanvasGroup, 방 전환 버튼 묶음). **지직(Switching) 중에도 버튼 눌림**(12-01 유저 — 후반 시간 손해) → 누르면 그 방으로 바뀌고 지직 처음부터, 같은 방은 무시.
+- **화면 글자(12-01, 유저가 TMP 만듦):** `audioFailureLabel`(CCTV 켜짐 + 오디오 고장) / `audioOnlyLabel`(CCTV 켜짐 + CAM07 + 카메라 고장 아님). 비우면 이름에 audio failure / audio only 든 오브젝트 자동.
 - `RingBellCurrentRoom()` → `yeonho.RingBell(currentRoom)`. 종 버튼 OnClick → 이 함수.
 - `IsShowingRoom(room)`: 지금 CCTV로 그 방을 보고(듣고) 있나 — CCTV 켜짐 + Active + 그 방 + 카메라 고장 아님 + 전기 들어옴. 연호 창고 부스럭 판정용.
 - **CAM07(`storageRoomIndex`=6)은 Active여도 영상 대신 전용 화면** — 거의 검은 바탕 + 드문드문 먼지 점(`storageBase*`/`storageSpeck*`/`storageInterval`로 조절). 전환 스태틱·카메라 고장 스태틱(밝은 TV 노이즈)과 일부러 다르게 함(유저 요청).
@@ -176,7 +178,7 @@ ViewController 100 → CCTV 200 → Panel 300. (GameManager는 기본 순서지�
 ### 4.8 Clock_Digital.cs — COMPLETE
 - 에셋 시계 개조. 현실시간 → **GameManager.gameHour/gameMinute**. URP 전용(_BaseMap/_EmissionMap만). 3D 오브젝트 시계(월드), 분도 표시.
 - ⚠️ **파일이 CRLF + BOM** (다른 스크립트와 다름) — 고칠 때 줄바꿈 유지.
-- **분 고장 (현우 1스택~, 구현노트 §15.22 — 유저 설계):** `FreezeMinute()` / `UnfreezeMinute()` / static `FreezeMinuteAll()`. 당한 순간의 **분만 멈춤, 시는 계속 감**(2:37에 당하면 3시엔 3:37) + 콜론은 계속 깜빡. 2스택에 또 당해도 처음 분 그대로. **배선 고장 복구 때 수리**(WiringFailure). 표시만 고장 — 시간 판정은 전부 GameManager를 읽음(시계 표시를 읽는 코드 없음).
+- **분 꺼짐 (현우 1스택~, §15.22 → 12-01 유저: 멈춤 대신 꺼짐, §15.34):** `MinuteOff()` / `MinuteOn()` / static `MinuteOffAll()`. **분 두 칸만 검게**, 시·콜론은 그대로. **배선 고장 복구 때 수리**(WiringFailure). 색은 처음 색 한 번 저장 + 상태(전기 나감/분 꺼짐)대로 다시 칠함(겹쳐도 안 꼬임). 표시만 고장 — 시간 판정은 전부 GameManager를 읽음.
 - `PowerOff()`/`PowerOn()`(방전·배선 고장)은 색만 바꿈 — 분 고장과 별개.
 
 ### 4.9 BatteryManager.cs — COMPLETE
@@ -246,7 +248,7 @@ move_counter > 임계값 → 행동 굴림
 
 **비상 종 (EmergencyBell.cs) — 2026-11-26 재정의 (구현노트 §15.24):**
 - **역할:** 진짜 최후 수단. 창문 옆 벽 World 버튼(가운데 구역 볼 때만, UIRayCamera로 클릭 판정).
-- **효과: 돌아다니는 중(유인 반응 중 포함)이든 창문앞이든 100% 스폰 전으로**(`Yeonho.EmergencyPush()`). **등장 전·빼꼼·관리실 안 = 헛방**(유저: "A안 + 창문 상황 아니어도 쓰면 처음으로"). 화장실·로비(위험 구역)에서 쓸 이유가 생김.
+- **효과: 돌아다니는 중(유인 반응 중 포함)이든 창문앞이든 100% 스폰 전으로**(`Yeonho.EmergencyPush()`). **12-01부터 일반 종처럼 종소리 + 반응 텀 뒤에 사라짐**(`lureToSpawn` — 그동안 창문앞 모습 그대로, 창문앞 시간·빼꼼·즉사 판정 멈춤). **등장 전·빼꼼·관리실 안 = 헛방**(유저: "A안 + 창문 상황 아니어도 쓰면 처음으로"). 화장실·로비(위험 구역)에서 쓸 이유가 생김.
 - 누르면 효과와 무관하게 **횟수·쿨·배터리 소모.** **하루 2번(usesPerNight), 쿨 60초.**
 - **오디오 시스템과 별개:** 오디오 고장 중에도 작동, 소진해도 오디오 고장 안 남(그냥 안 눌림), 리셋으로 안 채워짐.
 
@@ -325,7 +327,7 @@ move_counter > 임계값 → 행동 굴림
 - **멈춤 = 컴포넌트 끄기:** 귀신(현승·현우·연호·흉포·김욱·준영), Audio/Camera/VentilationSystem, BatteryManager, GameManager(밤 시계), ScreenTransitionDetector, View/CCTV/Panel/Shutter 컨트롤러, EmergencyBell. **켜져 있던 것만 기억했다가 그것만 다시 켬.** 코루틴·Invoke 쓰는 귀신이 없어서 깔끔하게 멈춤(새 귀신에 코루틴 쓰면 멈춤이 안 되니 주의). 연호는 `OnEnable`에서 창문 깜빡임·실루엣 복구.
 - **잔상(점프스케어) 중·방전·6시엔 못 들어감** — 잔상이 끝날 때 조작 컴포넌트를 다시 켜서 전기실 카메라가 엉키기 때문.
 - **전기실(BreakerRoom):** 마우스 화면 아래 새로 진입 = 패널 올림/내림(CCTV와 같은 조작, `bottomZone` 0.12) → 카메라 `panelView`↔`roomView` Lerp. 패널이 다 올라왔을 때(`fullyIn`)만 `panelGroup` 눌림. 브레이커: **왼쪽 버튼을 누른 채 마우스가 RESTART 위에 있으면** 오름(`holdTime` 3초 — 원작처럼 어디서 눌렀든 끌어오면 오르고, 누른 채 벗어나면 내려감. 버튼 이벤트 대신 매 프레임 EventSystem 레이캐스트로 직접 확인), 마우스 아래가 아니면 패널 열림·닫힘 상관없이 `decayPerSecond` 8%/초로 깎임. 전부 수리해야 `exitButton` 켜짐. 브레이커 칸 비우면 Canvas Group 아래 이름 `Breaker*` 버튼 자동(이름순), 진행 막대 = 자식 Image `Fill`(Filled/Horizontal로 자동 설정), 나가기 = 이름에 `Exit`.
-- **스파크:** 2.5~6초마다 0.06~0.15초 번쩍(40% 두 번), **스파크 조명 여러 개 중 하나를 랜덤으로**(유저 11-30 — 3개, `sparkLights` 칸, 비우면 이름이 spark로 시작하는 자식 Light 자동 + 옛 `sparkLight` 칸 합침, 두 번 연달아 번쩍임은 같은 조명, 평소엔 전부 꺼둠) 켜고 끄기 + **윤석 렌더러는 스파크 때만 켜짐**. 1단계 = 윤석은 서 있기만(3일차판).
+- **스파크:** 2.5~6초마다 0.06~0.15초 번쩍(40% 두 번), **스파크 조명 여러 개 중 하나를 랜덤으로**(유저 11-30 — 3개, `sparkLights` 칸, 비우면 이름이 spark로 시작하는 자식 Light 자동 + 옛 `sparkLight` 칸 합침, 두 번 연달아 번쩍임은 같은 조명, 평소엔 전부 꺼둠) 켜고 끄기 + **윤석 렌더러는 스파크 때만 켜짐**. **+ 불꽃 파티클**(12-01, `SparkBurst` — 조명마다 자동으로 붙어 번쩍일 때 튐, `sparkParticles`로 끔, §15.37). 1단계 = 윤석은 서 있기만(3일차판).
 - **방 시선(유저 11-27 — 양끝 회전이 불편해서 바꿈):** 패널 내린 동안 **경비실처럼 시선이 마우스를 따라감** — `gazeYawRange` 35°(좌우) / `gazePitchRange` 8°(위아래) / `gazeFollowSpeed` 8. **패널은 패널 쪽을 볼 때만 열림**: `panelYaw`(Room View 정면 기준 좌우 각도) ± `panelOpenTolerance` 12° — 윤석 쪽을 보는 중엔 못 엶. 닫는 건 언제나. Inspector `Current Gaze Yaw`(확인용)로 패널 각도 찾기.
 - **전기실 어둠(StorageRun `darkenOutsideLight`):** 전기실에 있는 동안만 **방향광(Directional Light) 끄기 + 환경광(ambientProbe) 0 + 환경 반사(reflectionIntensity) 0**, 나오면 원래대로. 이유: 유저가 "철 벽에 방향광이 반사돼 보임" → 방향광은 맵 전체 기본 조명(0.24, 그림자 켜짐)이라 지우면 관리실·CCTV까지 어두워짐 → 전기실에 있을 때만 끔. 원작처럼 "거의 안 보이다 스파크 때만 보임".
 - **2단계 = 윤석 (구현, 구현노트 §15.28):** `yunseokActiveByNight` {0,0,0,0,1,1}(3일차 = 서 있기만, `testYunseokOverride`). **위험도(0~100, 숨겨진 값)**: 수리 중 `riseHolding` 7/10 · 올려만 둠 `riseIdle` 2/3 · **패널 내려도 `riseClosed` 1/1.5로 천천히 오름**(초당, 밤별 4/5 — 원작 DANGER LV 1, 유저 11-30 "A안 원작처럼") → **내려가는 건 달래기뿐**. **윤석 자리**: 무대(0칸 = 처음 위치) → `approachPoints` 1~N(N = 바로 앞), **따라오기**(유저 11-30 — 주사위는 너무 예측 불가): 위험도마다 목표 칸(칸 N개면 100/(N+1)마다 한 칸 — 5칸이면 17·33·50·67·83), `moveInterval` 2.5/2초(± `moveJitter` 0.5)마다 목표 쪽으로 한 칸씩 → "한 만큼 다가오고 달랜 만큼 물러남", 한 칸씩 늦어서 위치는 스파크로 확인. 다가올 때 키득(가까울수록 큼, `YunseokSounds` 임시). **달래기** 스페이스(패널 내렸을 때만) −15, 쿨 1.5초. **즉사** ① 바로 앞(N칸)인데 패널 내림 ② 위험도 100이 `stallLimit` 3초 이어짐(**패널 상관없이** — A안에선 내려도 오르니 안 달래고 버티면 끝없이 멈춘 상태가 생겨서) → GameOver("윤석"). DANGER LV 100 경고 깜빡도 패널 상관없이. 스파크 간격 5일차 ×1.6(드묾).

@@ -88,6 +88,8 @@ public class BreakerRoom : MonoBehaviour
     public float sparkFlashMin = 0.06f;    // 한 번 번쩍이는 시간
     public float sparkFlashMax = 0.15f;
     [Range(0f, 1f)] public float doubleFlashChance = 0.4f;   // 두 번 연달아 번쩍일 확률
+    [Tooltip("번쩍일 때 그 조명 자리에서 불꽃 파티클 (12-01 유저, SparkBurst). 조명 아래에 SparkBurst가 없으면 자동으로 붙음(아래를 보게)")]
+    public bool sparkParticles = true;
 
     [Header("윤석 (2단계 — 위험도·접근·즉사)")]
     [Tooltip("밤별: 0 = 서 있기만(3일차 튜토리얼), 1 = 위험도·접근·즉사. 인덱스 = 밤 숫자 ([0]은 안 쓰는 칸)")]
@@ -179,6 +181,7 @@ public class BreakerRoom : MonoBehaviour
     private float flashLeft = 0f;
     private int extraFlashes = 0;
     private Light[] sparks;                  // 실제로 쓰는 스파크 조명들 (Setup에서 모음)
+    private SparkBurst[] sparkFX;            // 조명마다 불꽃 파티클 (sparks와 같은 순서)
     private int currentSpark = 0;            // 이번에 번쩍이는 조명
     private bool pickNewSpark = true;        // 다음 번쩍임에서 조명을 새로 고를지 (두 번 연달아 번쩍임은 같은 조명)
     private float sparkGapScale = 1f;
@@ -268,6 +271,26 @@ public class BreakerRoom : MonoBehaviour
                 if (l.name.StartsWith("spark", System.StringComparison.OrdinalIgnoreCase) && !sparkList.Contains(l)) sparkList.Add(l);
         sparks = sparkList.ToArray();
         if (sparks.Length == 0) Debug.LogWarning("전기실: 스파크 조명이 없음 — Spark Lights 칸에 넣거나 이름을 spark…로");
+
+        // 조명마다 불꽃 파티클 (직접 붙여둔 SparkBurst가 있으면 그걸 씀 — 방향·양을 조명별로 다르게 하고 싶을 때)
+        sparkFX = new SparkBurst[sparks.Length];
+        if (sparkParticles)
+        {
+            for (int i = 0; i < sparks.Length; i++)
+            {
+                if (sparks[i] == null) continue;
+                var fx = sparks[i].GetComponentInChildren<SparkBurst>(true);
+                if (fx == null)
+                {
+                    var go = new GameObject("SparkFX (자동)");
+                    go.transform.SetParent(sparks[i].transform, false);
+                    go.transform.rotation = Quaternion.LookRotation(Vector3.down, Vector3.forward);   // 아래로 튐
+                    fx = go.AddComponent<SparkBurst>();
+                }
+                fx.autoLoop = false;   // 번쩍임은 BreakerRoom이 정함
+                sparkFX[i] = fx;
+            }
+        }
         if (yunseok != null)
         {
             yunseokRenderers = yunseok.GetComponentsInChildren<Renderer>(true);
@@ -726,6 +749,7 @@ public class BreakerRoom : MonoBehaviour
         sparkTimer -= Time.deltaTime;
         if (sparkTimer <= 0f)
         {
+            bool firstOfBurst = pickNewSpark;   // 두 번 연달아면 두 번째는 불꽃 작게
             if (pickNewSpark && sparks != null && sparks.Length > 0)
             {
                 currentSpark = Random.Range(0, sparks.Length);   // 여러 개 중 하나를 랜덤으로
@@ -733,6 +757,8 @@ public class BreakerRoom : MonoBehaviour
             }
             SetSpark(true);
             flashLeft = Random.Range(sparkFlashMin, sparkFlashMax);
+            if (sparkFX != null && currentSpark < sparkFX.Length && sparkFX[currentSpark] != null)
+                sparkFX[currentSpark].Burst(firstOfBurst ? 1f : 0.5f);
             // TODO: 스파크 소리 (기획서 K2, Phase 8)
         }
     }

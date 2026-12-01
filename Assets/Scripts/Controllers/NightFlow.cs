@@ -61,7 +61,7 @@ public class NightFlow : MonoBehaviour
         // ESC = 게임 종료 (원작처럼)
         if (Input.GetKeyDown(KeyCode.Escape)) { GameSession.Quit(); return; }
 
-        float dt = Time.unscaledDeltaTime;
+        float dt = Mathf.Min(Time.unscaledDeltaTime, 0.05f);   // 씬 첫 프레임 시간 튐 방지 (시작 밝아짐이 순식간에 끝나지 않게)
         t += dt;
         var gm = GameManager.Instance;
 

@@ -1,7 +1,8 @@
 using UnityEngine;
 
 // 모니터 화면 상태 관리 (페이드 대비 구조)
-// OFF: 스태틱만 / SWITCHING: 전환 스태틱(버튼 잠금) / ACTIVE: 방 영상(버튼 활성)
+// OFF: 스태틱만 / SWITCHING: 전환 스태틱(버튼 눌림 — 12-01부터) / ACTIVE: 방 영상(버튼 활성)
+// 화면 글자: AUDIO FAILURE(오디오 고장 중) / AUDIO ONLY(CAM07) — 유저가 만든 글자 오브젝트를 켜고 끔
 public class MonitorDisplay : MonoBehaviour
 {
     // 모니터 상태
@@ -27,6 +28,11 @@ public class MonitorDisplay : MonoBehaviour
     [Range(0, 255)] public int storageSpeckMin = 70;        // 먼지 점 밝기 범위
     [Range(0, 255)] public int storageSpeckMax = 190;
     public float storageInterval = 0.08f;                   // 화면 갱신 간격 (클수록 느리게 깜빡)
+
+    [Header("화면 글자 (유저가 만든 글자 오브젝트 — 비우면 이름으로 자동: 'Audio Failure' / 'Audio Only')")]
+    public GameObject audioFailureLabel;   // 오디오 고장 중 CCTV 화면에 "AUDIO FAILURE" (12-01 유저)
+    public GameObject audioOnlyLabel;      // CAM07(창고)을 볼 때 "AUDIO ONLY" (12-01 유저)
+    public AudioSystem audioSystem;        // 비우면 자동으로 찾음
 
     [Header("스태틱 설정")]
     public int staticSize = 128;
@@ -63,8 +69,39 @@ public class MonitorDisplay : MonoBehaviour
             cctv = FindAnyObjectByType<CCTVController>();
         if (cameraSystem == null)
             cameraSystem = FindAnyObjectByType<CameraSystem>();   // Inspector 연결 안 해도 작동 (연결 누락으로 고장 화면이 안 뜬 적 있음)
+        if (audioSystem == null)
+            audioSystem = FindAnyObjectByType<AudioSystem>();
+        if (audioFailureLabel == null) audioFailureLabel = FindLabel("audiofailure");
+        if (audioOnlyLabel == null) audioOnlyLabel = FindLabel("audioonly");
 
         ApplyButtonState();  // 시작 시 버튼 상태 반영
+        UpdateLabels();      // 글자는 숨기고 시작
+    }
+
+    // 이름으로 글자 오브젝트 찾기 (띄어쓰기·밑줄·대소문자 무시, 꺼진 오브젝트도)
+    static GameObject FindLabel(string key)
+    {
+        foreach (var t in FindObjectsByType<Transform>(FindObjectsInactive.Include))
+        {
+            string n = t.name.Replace(" ", "").Replace("_", "").ToLowerInvariant();
+            if (n.Contains(key)) return t.gameObject;
+        }
+        return null;
+    }
+
+    // 화면 글자: AUDIO FAILURE = CCTV 켜짐 + 오디오 고장 / AUDIO ONLY = CCTV 켜짐 + CAM07 + 카메라 고장 아님
+    void UpdateLabels()
+    {
+        bool screenOn = !poweredOff && cctv != null && cctv.isCameraDown;
+        bool audioBroken = audioSystem != null && audioSystem.IsAudioBroken();
+        bool camBroken = cameraSystem != null && cameraSystem.IsCameraBroken();
+        SetLabel(audioFailureLabel, screenOn && audioBroken);
+        SetLabel(audioOnlyLabel, screenOn && !camBroken && currentRoom == storageRoomIndex);
+    }
+
+    static void SetLabel(GameObject go, bool on)
+    {
+        if (go != null && go.activeSelf != on) go.SetActive(on);
     }
 
     void Update()
@@ -75,6 +112,7 @@ public class MonitorDisplay : MonoBehaviour
         // ⚠️ 예전엔 고장이면 이걸 건너뛰어서, 고장 중에 CCTV를 꺼도 버튼이 켜진 채 남음 → 멀리서도 눌림 (유저 발견)
         //    반대로 꺼진 채 고장 나면 CCTV를 켜도 버튼이 안 나와서 종을 못 쳤음
         UpdateState();
+        UpdateLabels();
 
         // 카메라 시스템 고장 = 화면은 방/상태 무관하게 항상 스태틱.
         // 버튼은 위 상태대로 (CCTV 켜져 있으면 눌림 — 고장 중에도 종은 침, 원작대로)
@@ -150,9 +188,11 @@ public class MonitorDisplay : MonoBehaviour
                 buttonGroup.blocksRaycasts = false;
                 break;
             case State.Switching:
-                buttonGroup.alpha = 1f;             // 보이지만
-                buttonGroup.interactable = false;   // 클릭 잠금 (스태틱 중)
-                buttonGroup.blocksRaycasts = false;
+                // 지직(전환·귀신 이동 스태틱) 중에도 버튼 눌림 — 12-01 유저: 후반에 귀신이 자주 움직이면
+                // 지직 동안 다른 방을 못 눌러서 시간 손해가 큼. 누르면 그 방으로 바로 바뀌고 지직 한 번 더 (SwitchRoom)
+                buttonGroup.alpha = 1f;
+                buttonGroup.interactable = true;
+                buttonGroup.blocksRaycasts = true;
                 break;
             case State.Active:
                 buttonGroup.alpha = 1f;
@@ -162,11 +202,11 @@ public class MonitorDisplay : MonoBehaviour
         }
     }
 
-    // 방 전환 요청 (버튼이 호출)
+    // 방 전환 요청 (버튼이 호출) — 지직 중에 눌러도 됨 (그 방으로 바꾸고 지직을 처음부터 짧게)
     public void SwitchRoom(int roomIndex)
     {
         if (roomIndex < 0 || roomIndex >= roomFeeds.Length) return;
-        if (roomIndex == currentRoom && state == State.Active) return;
+        if (roomIndex == currentRoom) return;   // 같은 방 = 무시 (지직 중이면 그대로 끝나길 기다림)
         currentRoom = roomIndex;
         StartSwitch();
     }
@@ -250,6 +290,7 @@ public class MonitorDisplay : MonoBehaviour
     public void PowerOff()
     {
         poweredOff = true;
+        UpdateLabels();   // 꺼진 화면엔 글자도 없음
         if (monitorMat != null) monitorMat.mainTexture = Texture2D.blackTexture;
         if (buttonGroup != null)
         {

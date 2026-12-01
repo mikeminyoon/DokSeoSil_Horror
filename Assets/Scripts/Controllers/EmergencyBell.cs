@@ -76,7 +76,7 @@ public class EmergencyBell : MonoBehaviour
 
         bool effective = (yeonho != null) && yeonho.EmergencyPush();
         if (effective)
-            Debug.Log($"★ 비상 종 발동! 연호 완전 후퇴 (남은 횟수 {usesLeft})");
+            Debug.Log($"★ 비상 종 발동! 연호 반응 중 → 곧 완전 후퇴 (남은 횟수 {usesLeft})");
         else
             Debug.Log($"비상 종 헛방 — 연호가 아직 안 나왔거나 이미 빼꼼·관리실 안 (남은 횟수 {usesLeft})");
     }

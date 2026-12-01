@@ -167,6 +167,7 @@ public class Yeonho : MonoBehaviour
     private float lureTimer = 0f;
     private int lureTarget = -1;
     private bool lureFromWindow = false;
+    private bool lureToSpawn = false;         // 비상 종 반응 중 (끝나면 스폰 전으로)
 
     // 즉사 예약 (다른 귀신 잔상이 끝난 뒤 이어서)
     private bool killPending = false;
@@ -717,6 +718,7 @@ public class Yeonho : MonoBehaviour
     void ScheduleLure(int target, bool fromWindow)
     {
         lurePending = true;
+        lureToSpawn = false;   // 일반 종 유인 (비상 종 아님)
         lureTarget = target;
         lureFromWindow = fromWindow;
         lureTimer = bellSoundDuration + Random.Range(bellReactMin, bellReactMax);
@@ -724,6 +726,15 @@ public class Yeonho : MonoBehaviour
 
     void DoLure()
     {
+        // 비상 종 반응 끝 — 스폰 전으로 완전 후퇴
+        if (lureToSpawn)
+        {
+            Debug.Log("★★ 연호 완전 후퇴 (비상 종 — 스폰 전으로)");
+            ResetToSpawnWait();             // lurePending·lureToSpawn·창문 깜빡임 다 정리
+            if (IsTasteNight) EndTaste();   // 맛보기 밤: 비상 종으로 밀어냈으면 오늘은 끝
+            return;
+        }
+
         lurePending = false;
         int target = lureTarget;
         bool fromWindow = lureFromWindow;
@@ -753,14 +764,26 @@ public class Yeonho : MonoBehaviour
     // ================= 비상 종 (EmergencyBell이 호출) =================
     // 돌아다니는 중(유인 반응 중 포함)이든 창문앞이든 100% 스폰 전으로. 등장 전·빼꼼·관리실 안은 헛방(false).
     // 비용(횟수·쿨·배터리)은 EmergencyBell이 무조건 소모.
+    //   12-01 유저: 누르자마자 "띡" 사라지면 웃김 → 일반 종처럼 종소리 + 반응 텀 뒤에 사라짐 (DoLure에서 lureToSpawn)
+    //   반응 텀 동안: 창문앞이었으면 모습은 그대로지만 "떠나는 중" — 창문앞 시간·빼꼼 넘어감·즉사 판정 멈춤
     public bool EmergencyPush()
     {
         if (!enabled || AI <= 0) return false;
         if (state == State.Spawning || state == State.Peeking || state == State.Inside) return false;
+        if (lurePending && lureToSpawn) return false;   // 이미 비상 종에 반응 중
 
-        Debug.Log("★★ 비상 종! 연호 완전 후퇴 (스폰 전으로)");
-        ResetToSpawnWait();
-        if (IsTasteNight) EndTaste();   // 맛보기 밤: 비상 종으로 밀어냈으면 오늘은 끝
+        bool fromWindow = state == State.WindowFront || (lurePending && lureFromWindow);
+        if (state == State.WindowFront)
+        {
+            state = State.Moving;   // 떠나는 중 (UpdateMoving은 lurePending이라 멈춰 있음)
+            currentRoom = -1;
+        }
+        lurePending = true;         // 일반 종 반응 중이었어도 비상 종이 덮어씀
+        lureToSpawn = true;
+        lureFromWindow = fromWindow;
+        lureTarget = -1;
+        lureTimer = bellSoundDuration + Random.Range(bellReactMin, bellReactMax);
+        Debug.Log("★★ 비상 종! 연호 반응 중... (곧 스폰 전으로 완전 후퇴)");
         return true;
     }
 
@@ -781,6 +804,7 @@ public class Yeonho : MonoBehaviour
         lurePending = false;
         lureTarget = -1;
         lureFromWindow = false;
+        lureToSpawn = false;
         if (sounds != null) sounds.SetStorageListening(false);
         SetWindowPresence(false);
         SetStatus("등장 대기");

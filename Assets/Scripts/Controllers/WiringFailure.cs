@@ -157,7 +157,7 @@ public class WiringFailure : MonoBehaviour
         }
         foreach (var c in FindObjectsByType<Clock_Digital>())
         {
-            if (on) { c.PowerOn(); c.UnfreezeMinute(); }   // 복구 = 현우 스택 피해(분 고장)도 같이 수리 (조명처럼)
+            if (on) { c.PowerOn(); c.MinuteOn(); }   // 복구 = 현우 스택 피해(분 꺼짐)도 같이 수리 (조명처럼)
             else c.PowerOff();
         }
 

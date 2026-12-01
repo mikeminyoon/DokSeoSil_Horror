@@ -96,7 +96,7 @@ public class Hyunwoo : MonoBehaviour
     public int ventZone = 2;                 // 환풍구 구역 번호
 
     [Header("스택 (현우 전용)")]
-    public int stackCount = 0;               // 1 조명 깜빡+시계 분 고장 / 2 조명 나감(+시계) / 3 배선 고장
+    public int stackCount = 0;               // 스택마다 퓨즈 1개 사라짐(FuseIndicator) + 1 시계 분 꺼짐 / 2 조명 나감 / 3 배선 고장
     public int wiringStack = 3;              // 이 스택이면 배선 고장
     public RoomLights roomLights;            // 비워두면 자동 (씬에 없으면 만듦)
     public WiringFailure wiring;             // 비워두면 자동 (씬에 없으면 만듦)
@@ -441,9 +441,9 @@ public class Hyunwoo : MonoBehaviour
     // 스택별 후폭풍 (기획서 §4.4 + 구현노트 §12.2 — 2스택은 CCTV 노이즈 → 조명 나감으로 변경됨)
     void ApplyStackEffect(int stack)
     {
-        // 시계 분 고장 — 1스택부터 쌓이는 효과 (조명처럼 단계가 바뀌는 게 아니라 계속 남음)
-        //   이미 멈췄으면 처음 멈춘 분 그대로. 배선 고장 복구(WiringFailure)가 고쳐줌.
-        Clock_Digital.FreezeMinuteAll();
+        // 시계 분 꺼짐 — 1스택부터 쌓이는 효과 (조명처럼 단계가 바뀌는 게 아니라 계속 남음, 12-01: 멈춤 → 꺼짐)
+        //   배선 고장 복구(WiringFailure)가 고쳐줌.
+        Clock_Digital.MinuteOffAll();
 
         if (stack >= wiringStack)
         {
@@ -464,8 +464,9 @@ public class Hyunwoo : MonoBehaviour
             return;
         }
 
+        // 관리실 조명: 2스택 = 나감. 1스택 깜빡임은 뺌 (12-01 유저 — 연호 창문 복도 깜빡임과 헷갈림 → 퓨즈함으로 표시, FuseIndicator)
         if (roomLights == null) return;
-        roomLights.SetStage(stack);                  // 1 깜빡 / 2 나감 (시야 흐림은 유저가 뺌)
+        if (stack >= 2) roomLights.SetStage(2);
     }
 
     // 처음으로 복귀 (격퇴/당함 공용)
