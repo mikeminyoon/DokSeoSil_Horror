@@ -2,7 +2,8 @@ using UnityEngine;
 
 // 모니터 화면 상태 관리 (페이드 대비 구조)
 // OFF: 스태틱만 / SWITCHING: 전환 스태틱(버튼 눌림 — 12-01부터) / ACTIVE: 방 영상(버튼 활성)
-// 화면 글자: AUDIO FAILURE(오디오 고장 중) / AUDIO ONLY(CAM07) — 유저가 만든 글자 오브젝트를 켜고 끔
+// 화면 글자: AUDIO FAILURE(오디오 고장 중) / AUDIO ONLY(CAM02 창고) — 유저가 만든 글자 오브젝트를 켜고 끔
+// 방 번호 = CAM 번호 - 1 (12-02 새 맵): 0 세로복도 / 1 창고 / 2 가로복도 / 3 화장실 / 4 공부방1 / 5 공부방2 / 6 윗복도 / 7 로비
 public class MonitorDisplay : MonoBehaviour
 {
     // 모니터 상태
@@ -19,8 +20,8 @@ public class MonitorDisplay : MonoBehaviour
     public Texture[] roomFeeds;
     public int currentRoom = 0;
 
-    [Header("창고 카메라 (CAM07 — 화면 안 보임, 소리만)")]
-    public int storageRoomIndex = 6;   // roomFeeds 기준 [6]=창고
+    [Header("창고 카메라 (CAM02 — 화면 안 보임, 소리만)")]
+    public int storageRoomIndex = 1;   // roomFeeds 기준 [1]=창고 (12-02 새 맵 — 예전엔 [6])
     // 일반 스태틱(전환/고장)과 구분되는 전용 화면: 거의 검은 바탕 + 드문드문 먼지 점
     [Range(0, 255)] public int storageBaseMin = 4;          // 바탕 밝기 범위 (거의 검정, 미세하게 일렁임)
     [Range(0, 255)] public int storageBaseMax = 18;
@@ -31,7 +32,7 @@ public class MonitorDisplay : MonoBehaviour
 
     [Header("화면 글자 (유저가 만든 글자 오브젝트 — 비우면 이름으로 자동: 'Audio Failure' / 'Audio Only' / 'Camera Failure' / 'Vent Error')")]
     public GameObject audioFailureLabel;   // 오디오 고장 중 CCTV 화면에 "AUDIO FAILURE" (12-01 유저)
-    public GameObject audioOnlyLabel;      // CAM07(창고)을 볼 때 "AUDIO ONLY" (12-01 유저)
+    public GameObject audioOnlyLabel;      // CAM02(창고)를 볼 때 "AUDIO ONLY" (12-01 유저)
     public GameObject cameraErrorLabel;    // 카메라 고장 중 (12-01 유저)
     public GameObject ventErrorLabel;      // 환기 오류 중 (12-01 유저)
     public AudioSystem audioSystem;        // 비우면 자동으로 찾음
@@ -55,7 +56,7 @@ public class MonitorDisplay : MonoBehaviour
     private float staticTimer = 0f;
     private float switchTimer = 0f;
 
-    private Texture2D storageTex;        // CAM07 전용 화면
+    private Texture2D storageTex;        // 창고(CAM02) 전용 화면
     private Color32[] storagePixels;
     private float storageTimer = 0f;
 
@@ -120,7 +121,7 @@ public class MonitorDisplay : MonoBehaviour
 
     // 화면 글자 (전부 CCTV 켜진 동안만):
     //   AUDIO FAILURE = 오디오 고장 / CAMERA = 카메라 고장 / VENT = 환기 오류 — 셋 다 깜빡임
-    //   AUDIO ONLY = CAM07 + 카메라 고장 아님 + 전환 노이즈 끝난 뒤(Active) (기본은 계속 켜짐 — 12-01 유저: 노이즈 중엔 안 뜨게)
+    //   AUDIO ONLY = 창고(CAM02) + 카메라 고장 아님 + 전환 노이즈 끝난 뒤(Active) (기본은 계속 켜짐 — 12-01 유저: 노이즈 중엔 안 뜨게)
     void UpdateLabels()
     {
         bool screenOn = !poweredOff && cctv != null && cctv.isCameraDown;
@@ -166,7 +167,7 @@ public class MonitorDisplay : MonoBehaviour
                 ShowStatic();               // 둘 다 스태틱 표시
                 break;
             case State.Active:
-                // 창고(CAM07)는 언제나 화면이 안 보임 — 전용 어두운 먼지 화면 + 소리만(Phase 8 사운드 연결 예정)
+                // 창고(CAM02)는 언제나 화면이 안 보임 — 전용 어두운 먼지 화면 + 소리만(Phase 8 사운드 연결 예정)
                 if (currentRoom == storageRoomIndex)
                     ShowStorageStatic();
                 else
@@ -296,7 +297,7 @@ public class MonitorDisplay : MonoBehaviour
         staticTex.Apply();
     }
 
-    // === CAM07 전용 화면 (거의 검은 바탕 + 드문드문 먼지 점) ===
+    // === 창고(CAM02) 전용 화면 (거의 검은 바탕 + 드문드문 먼지 점) ===
     void ShowStorageStatic()
     {
         storageTimer += Time.deltaTime;

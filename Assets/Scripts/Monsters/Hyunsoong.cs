@@ -8,14 +8,15 @@ using UnityEngine;
 //  - 못 막으면 창문과 같은 armed → 화면 전환 또는 armedAutoDelay → STRIKE1
 public class Hyunsoong : MonoBehaviour
 {
+    // 루트 = 12-02 새 맵 (구현노트 §15.40 — 화장실을 더 자주 가게). 씬 값이 옛 루트면: Inspector ⋮ → "새 맵(12-02)으로 루트 채우기"
     [Header("루트 (각각 노드 배열)")]
-    public Transform[] routeR1;    // [허공,착석,기립,가로복도,화장실,화장실안,세로복도,창문]
-    public Transform[] routeR2;    // [허공,착석,기립,공부방2,가로복도,화장실,화장실안,창문]
-    [Tooltip("R3 환풍구: [허공, 착석, 기립, 공부방2, 환풍구(CAM), 화장실, 관리실 환풍구] — 마지막 = 관리실 환풍구 (창문 대신).\n" +
-             "⚠️ 화장실은 R1과 같은 노드(Hs_Bathroom_Inside)를 넣어야 환풍구가 막혔을 때 창문으로 돌아갈 수 있음")]
+    public Transform[] routeR1;    // [허공,착석,기립,가로복도,화장실,화장실안,가로복도,세로복도,창문]
+    public Transform[] routeR2;    // [허공,착석,기립,윗복도,공부방2,가로복도,화장실,화장실안,가로복도,세로복도,창문]
+    [Tooltip("R3 환풍구: [허공, 착석, 기립, 윗복도, 공부방2, 환풍구(CAM), 화장실 안, 관리실 환풍구] — 마지막 = 관리실 환풍구 (창문 대신).\n" +
+             "⚠️ 화장실 안은 R1과 같은 노드(Hs_Bathroom_Inside)를 넣어야 환풍구가 막혔을 때 창문으로 돌아갈 수 있음")]
     public Transform[] routeR3;
-    public Transform[] routeR4;
-    public Transform[] routeR1p;    // ← 로비 잠복
+    public Transform[] routeR4;     // [허공,착석,기립,가로복도,창고,세로복도(뒷문),창문]
+    public Transform[] routeR1p;    // ← 로비 잠복 [허공,착석,기립,윗복도,로비,윗복도,공부방2,가로복도,세로복도,창문]
 
     [Header("로비 잠복")]
     public Transform lobbyNode;         // Node_로비 연결
@@ -338,7 +339,7 @@ public class Hyunsoong : MonoBehaviour
             if (monitor != null) monitor.GhostMoveStatic();
         }
 
-        // 창고 노드면 와당탕 소리 (CAM07 소리만)
+        // 창고 노드면 와당탕 소리 (CAM02 소리만)
         if (storageNode != null && nodes[index] == storageNode)
         {
             Debug.Log("와장창소리");
@@ -628,5 +629,81 @@ public class Hyunsoong : MonoBehaviour
     public void SetGazed(bool value)
     {
         beingGazed = value;
+    }
+
+    // ================= 새 맵 적용 (12-02 — 에디터에서 한 번, 구현노트 §15.40) =================
+    // Inspector ⋮ → "새 맵(12-02)으로 루트 채우기": HS_Movepoint 아래 노드를 이름으로 찾아서 루트 5개를 새로 채움
+    //   새로 필요한 노드 = 윗복도 하나 (이름에 "Upper"나 "윗복도"가 들어가면 됨). 관리실 환풍구는 지금 R3 마지막 노드 그대로(없으면 HW_VEnt)
+    //   하나라도 못 찾으면 아무것도 안 바꿈. Ctrl+Z로 되돌릴 수 있음. 누른 뒤 씬 저장(Ctrl+S)
+    [ContextMenu("새 맵(12-02)으로 루트 채우기")]
+    void ApplyNewMapRoutes()
+    {
+        if (Application.isPlaying) { Debug.LogWarning("현승: 플레이 중이 아닐 때 눌러야 씬에 저장됨"); return; }
+
+        Transform parent = (routeR1 != null && routeR1.Length > 0 && routeR1[0] != null) ? routeR1[0].parent : null;
+        if (parent == null) { var go = GameObject.Find("HS_Movepoint"); if (go != null) parent = go.transform; }
+        if (parent == null) { Debug.LogError("현승: HS_Movepoint를 못 찾음 — 루트 안 바꿈"); return; }
+
+        var missing = new System.Collections.Generic.List<string>();
+        // 이름이 똑같은 노드 (Hs_Bathroom과 Hs_Bathroom_Inside가 헷갈리지 않게 정확히 비교)
+        Transform Exact(string name)
+        {
+            foreach (Transform c in parent)
+                if (string.Equals(c.name.Trim(), name, System.StringComparison.OrdinalIgnoreCase)) return c;
+            missing.Add(name);
+            return null;
+        }
+        // 이름에 이 글자가 들어간 노드 (윗복도 — 유저가 새로 만든 이름 그대로 받게: "Upper" 또는 "윗복도")
+        Transform Contains(string key, string key2, string label)
+        {
+            foreach (Transform c in parent)
+            {
+                string n = c.name.ToLowerInvariant();
+                if (n.Contains(key) || n.Contains(key2)) return c;
+            }
+            missing.Add(label);
+            return null;
+        }
+
+        Transform voidN  = Exact("Hs_Void");
+        Transform desk   = Exact("Hs_R1_Desk");
+        Transform stand  = Exact("Hs_R1_Stand");
+        Transform upper  = Contains("upper", "윗복도", "윗복도 노드(이름에 Upper 또는 윗복도)");
+        Transform r2     = Exact("Hs_R2_Stand");
+        Transform r2Vent = Exact("Hs_R2_VentIn");
+        Transform qm     = Exact("Hs_Quridoor_M");
+        Transform bath   = Exact("Hs_Bathroom");
+        Transform bathIn = Exact("Hs_Bathroom_Inside");
+        Transform qd     = Exact("Hs_Quridoor_D");
+        Transform lobby  = lobbyNode != null ? lobbyNode : Exact("Hs_Lobby");
+        Transform store  = storageNode != null ? storageNode : Exact("Hs_StorageRoom");
+        Transform window = windowStart != null ? windowStart : Exact("Hs_SecurityR_Start");
+        Transform vent   = (routeR3 != null && routeR3.Length > 0) ? routeR3[routeR3.Length - 1] : null;
+        if (vent == null) { var v = GameObject.Find("HW_VEnt"); if (v != null) vent = v.transform; else missing.Add("관리실 환풍구(HW_VEnt)"); }
+
+        if (missing.Count > 0)
+        {
+            Debug.LogError("현승: 노드를 못 찾아서 루트 안 바꿈 — " + string.Join(", ", missing));
+            return;
+        }
+
+#if UNITY_EDITOR
+        UnityEditor.Undo.RecordObject(this, "현승 새 맵 루트");
+#endif
+        routeR1  = new[] { voidN, desk, stand, qm, bath, bathIn, qm, qd, window };                   // 1일~
+        routeR2  = new[] { voidN, desk, stand, upper, r2, qm, bath, bathIn, qm, qd, window };        // 2일~ 우회
+        routeR3  = new[] { voidN, desk, stand, upper, r2, r2Vent, bathIn, vent };                    // 3일~ 15% 환풍구
+        routeR4  = new[] { voidN, desk, stand, qm, store, qd, window };                              // 2일~ 창고 → 뒷문
+        routeR1p = new[] { voidN, desk, stand, upper, lobby, upper, r2, qm, qd, window };            // 3일~ 로비 잠복
+        lobbyNode = lobby;
+        storageNode = store;
+#if UNITY_EDITOR
+        UnityEditor.EditorUtility.SetDirty(this);
+#endif
+
+        string Names(Transform[] r) => string.Join(" → ", System.Array.ConvertAll(r, t => t.name));
+        Debug.Log("현승 새 맵 루트 채움 (씬 저장 잊지 말기):\n" +
+                  "R1  " + Names(routeR1) + "\nR2  " + Names(routeR2) + "\nR3  " + Names(routeR3) +
+                  "\nR4  " + Names(routeR4) + "\nR1' " + Names(routeR1p));
     }
 }

@@ -3,10 +3,12 @@ using UnityEngine;
 
 // 연호: 메인 빌런 — 원작 FNAF3 스프링트랩식 (구현노트 §15.23~24, 유저 결정 2026-11-26)
 //
-// [지도] 방 번호 = CCTV 방 번호(roomFeeds 인덱스): 0 공부방1 / 1 공부방2 / 2 가로복도 / 3 화장실 / 4 로비 / 5 세로복도 / 6 창고
+// [지도] 방 번호 = CCTV 방 번호(roomFeeds 인덱스) = CAM 번호 - 1 (12-02 새 맵 — 구현노트 §15.40):
+//   0 세로복도(CAM1) / 1 창고(CAM2) / 2 가로복도(CAM3) / 3 화장실(CAM4) / 4 공부방1(CAM5) / 5 공부방2(CAM6) / 6 윗복도(CAM7) / 7 로비(CAM8)
 //   rooms[번호] = 그 방에 서 있을 자리 + 붙은 방들 (유저 맵 그림 + 창고 뒷문). 붙은 관계는 한쪽만 적어도 양쪽으로 침.
-//   창문까지 거리는 시작할 때 계산 (세로복도 1칸 / 가로복도·화장실·로비·창고 2칸 / 공부방1·2 3칸).
-//   서 있을 자리가 빈 방은 지도에서 빠짐 (연호가 못 감, 경고 로그). 옛 고정 루트 노드(nodes)가 빈 자리를 자동으로 채움.
+//   창문까지 거리는 시작할 때 계산 (세로복도 1 / 가로복도·창고 2 / 공부방1·2·화장실 3 / 윗복도 4 / 로비 5칸). 출발 = 로비.
+//   서 있을 자리가 빈 방은 지도에서 빠짐 (연호가 못 감, 경고 로그).
+//   씬 값이 옛 지도면: Inspector ⋮ → "새 맵(12-02)으로 지도 채우기" (서 있을 자리는 같은 이름 방에서 그대로 가져옴)
 // [이동 = 엔진A] 매초 카운터 > (10-AI) - 흉포 + 랜덤(1~15) - 멈춘 횟수 → 행동 굴림 (멈춤 / 후퇴 / 전진)
 //   전진 = 창문에 더 가까운 옆방 (세로복도에서 전진 = 창문앞)
 //   후퇴 = 더 먼 옆방 중 랜덤 (없으면 같은 거리 옆방, 그것도 없으면 멈춤으로 침 — 막다른 방)
@@ -22,7 +24,7 @@ using UnityEngine;
 //           내리면 카운트 초기화. 시야 상실(환기 흐려짐 / 다른 귀신 잔상) = 즉사.
 //   관리실 안: 안 보임. CCTV 내림·패널 닫음(강제 포함) 순간 즉사. 시야 상실도 즉사.
 // [연속 즉사] 다른 귀신 잔상(점프스케어) 중이면 그 잔상이 끝난 뒤 연호 점프스케어 (유저: "연속으로 당하기")
-// [창고] CAM07은 화면 X → 소리(YeonhoSounds): 들어갈 때 우당탕 / 안에 있을 때 CAM07 보면 부스럭 / 나갈 땐 조용.
+// [창고] CAM02는 화면 X → 소리(YeonhoSounds): 들어갈 때 우당탕 / 안에 있을 때 CAM02 보면 부스럭 / 나갈 땐 조용.
 // [2일차 맛보기] tasteHour부터 등장 → 창문앞·빼꼼에서 종으로 끌어내거나 비상 종을 쓰면 그날 퇴장.
 public class Yeonho : MonoBehaviour
 {
@@ -36,21 +38,25 @@ public class Yeonho : MonoBehaviour
         public int[] neighbors;
     }
 
-    [Header("지도 (방 번호 = CCTV 방 번호 = roomFeeds 인덱스)")]
-    [Tooltip("0 공부방1 / 1 공부방2 / 2 가로복도 / 3 화장실 / 4 로비 / 5 세로복도 / 6 창고")]
-    public Room[] rooms = {
-        new Room { name = "공부방1",  neighbors = new[] { 2 } },
-        new Room { name = "공부방2",  neighbors = new[] { 2 } },
-        new Room { name = "가로복도", neighbors = new[] { 0, 1, 5, 6 } },
-        new Room { name = "화장실",   neighbors = new[] { 5 } },
-        new Room { name = "로비",     neighbors = new[] { 5 } },
-        new Room { name = "세로복도", neighbors = new[] { 2, 3, 4, 6 } },   // + 창문앞 (windowRoom이라 자동)
-        new Room { name = "창고",     neighbors = new[] { 2, 5 } },         // 문 2개: 가로복도 + 세로복도 뒷문 (유저 OK)
+    [Header("지도 (방 번호 = CCTV 방 번호 = roomFeeds 인덱스 = CAM 번호 - 1)")]
+    [Tooltip("0 세로복도 / 1 창고 / 2 가로복도 / 3 화장실 / 4 공부방1 / 5 공부방2 / 6 윗복도 / 7 로비")]
+    public Room[] rooms = NewMapRooms();
+    [Tooltip("등장하는 방 (거점) — 로비(7). 12-02 새 맵: 연호만 로비 출발")]
+    public int spawnRoom = 7;
+    [Tooltip("창문앞과 붙은 방 — 세로복도(0). 창문앞·빼꼼에선 이 방에 친 종만 먹힘")]
+    public int windowRoom = 0;
+
+    // 새 맵 (12-02 유저 그림 — 구현노트 §15.40). 서 있을 자리는 씬에서 연결
+    static Room[] NewMapRooms() => new[] {
+        new Room { name = "세로복도", neighbors = new[] { 1, 2 } },        // + 창문앞 (windowRoom이라 자동)
+        new Room { name = "창고",     neighbors = new[] { 0, 2 } },        // 문 2개: 세로복도 뒷문 + 가로복도
+        new Room { name = "가로복도", neighbors = new[] { 0, 1, 3, 4, 5 } },
+        new Room { name = "화장실",   neighbors = new[] { 2 } },           // 가로복도 끝 막다른 방
+        new Room { name = "공부방1",  neighbors = new[] { 2, 6 } },        // 문 2개: 가로복도 + 윗복도
+        new Room { name = "공부방2",  neighbors = new[] { 2, 6 } },
+        new Room { name = "윗복도",   neighbors = new[] { 4, 5, 7 } },     // 오른쪽 끝 = 건물 입구
+        new Room { name = "로비",     neighbors = new[] { 6 } },           // 윗복도에만
     };
-    [Tooltip("등장하는 방 (거점) — 공부방2")]
-    public int spawnRoom = 1;
-    [Tooltip("창문앞과 붙은 방 — 세로복도. 창문앞·빼꼼에선 이 방에 친 종만 먹힘")]
-    public int windowRoom = 5;
 
     [Header("대치 위치")]
     public Transform windowFrontPos;
@@ -132,10 +138,7 @@ public class Yeonho : MonoBehaviour
 
     [Header("상태 (확인용)")]
     public string status = "";
-
-    // 옛 고정 루트 노드 (공부방2→가로복도→로비→세로복도) — 지도에서 자리가 빈 방을 자동으로 채움. Inspector엔 숨김
-    [HideInInspector] public Transform[] nodes;
-    [HideInInspector] public int[] nodeRoomIndex;
+    // (옛 고정 루트 nodes/nodeRoomIndex는 12-02에 지움 — 옛 방 번호라 새 맵에선 엉뚱한 자리를 채우게 됨)
 
     // 상태
     private enum State { Spawning, Moving, WindowFront, Peeking, Inside }
@@ -182,7 +185,7 @@ public class Yeonho : MonoBehaviour
     private bool IsTasteNight => GameManager.Night == tasteNight;
     private bool tasteDone = false;          // 오늘 밤 맛보기 끝 (더 안 나옴)
 
-    private int StorageRoom => (monitor != null) ? monitor.storageRoomIndex : 6;
+    private int StorageRoom => (monitor != null) ? monitor.storageRoomIndex : 1;
     private bool PlayerIsUp => transitionDetector != null && transitionDetector.PlayerIsUp;
 
     void Start()
@@ -291,16 +294,10 @@ public class Yeonho : MonoBehaviour
     {
         int n = (rooms != null) ? rooms.Length : 0;
 
-        // 옛 고정 루트 노드로 빈 자리 채우기 (예전에 쓰던 자리 — 씬 수정 없이 그대로 이어받음)
-        if (nodes != null && nodeRoomIndex != null)
-        {
-            for (int k = 0; k < nodes.Length && k < nodeRoomIndex.Length; k++)
-            {
-                int r = nodeRoomIndex[k];
-                if (r >= 0 && r < n && rooms[r] != null && rooms[r].standPoint == null && nodes[k] != null)
-                    rooms[r].standPoint = nodes[k];
-            }
-        }
+        // 지도 방 수와 CCTV 방 수가 다르면 = 옛 지도 그대로 (12-02 맵 확장 뒤 안 바꿈) → 종 유인이 엉뚱한 방으로 감
+        if (monitor != null && monitor.roomFeeds != null && monitor.roomFeeds.Length != n)
+            Debug.LogError($"연호 지도 오류: 지도 방 {n}개 ≠ CCTV 방 {monitor.roomFeeds.Length}개 — " +
+                           "Yeonho Inspector ⋮ → \"새 맵(12-02)으로 지도 채우기\" 누르고 씬 저장");
 
         // 붙은 관계 (양쪽으로) — 자리가 있는 방끼리만
         adj = new List<int>[n];
@@ -372,6 +369,68 @@ public class Yeonho : MonoBehaviour
     }
 
     bool IsValidRoom(int r) => adj != null && r >= 0 && r < adj.Length && Reachable(r);
+
+    // ================= 새 맵 적용 (12-02 — 에디터에서 한 번) =================
+    // Inspector ⋮ → "새 맵(12-02)으로 지도 채우기": 방 8개·옆방·출발(로비)·창문 쪽(세로복도)을 새 맵으로
+    //   서 있을 자리 = 지금 지도에서 이름이 같은 방의 자리를 그대로 가져옴 (번호만 바뀌니까)
+    //   없으면 Main_MovePoint 아래에서 이름으로 찾음 (윗복도 = 이름에 "Upper")
+    //   Ctrl+Z로 되돌릴 수 있음. 누른 뒤 씬 저장(Ctrl+S)
+    [ContextMenu("새 맵(12-02)으로 지도 채우기")]
+    void ApplyNewMap()
+    {
+        if (Application.isPlaying) { Debug.LogWarning("연호: 플레이 중이 아닐 때 눌러야 씬에 저장됨"); return; }
+
+        var fresh = NewMapRooms();
+        var missing = new List<string>();
+        foreach (var r in fresh)
+        {
+            if (rooms != null)
+                foreach (var old in rooms)
+                    if (old != null && old.name == r.name && old.standPoint != null) { r.standPoint = old.standPoint; break; }
+            if (r.standPoint == null) r.standPoint = FindStandPoint(r.name);
+            if (r.standPoint == null) missing.Add(r.name);
+        }
+
+#if UNITY_EDITOR
+        UnityEditor.Undo.RecordObject(this, "연호 새 맵 지도");
+#endif
+        rooms = fresh;
+        spawnRoom = 7;    // 로비
+        windowRoom = 0;   // 세로복도
+#if UNITY_EDITOR
+        UnityEditor.EditorUtility.SetDirty(this);
+#endif
+
+        var lines = new List<string>();
+        for (int i = 0; i < rooms.Length; i++)
+            lines.Add($"[{i}] CAM{i + 1} {rooms[i].name} = {(rooms[i].standPoint != null ? rooms[i].standPoint.name : "★ 자리 없음")}");
+        Debug.Log("연호 새 맵 지도 채움 (씬 저장 잊지 말기):\n" + string.Join("\n", lines));
+        if (missing.Count > 0)
+            Debug.LogWarning("연호: 서 있을 자리를 못 찾은 방 — " + string.Join(", ", missing) + " → Inspector Rooms에서 직접 넣어줘");
+    }
+
+    // 이름으로 서 있을 자리 찾기 (지금 지도에 없던 방 — 주로 윗복도)
+    Transform FindStandPoint(string roomName)
+    {
+        string key = roomName switch
+        {
+            "세로복도" => "quridoor_d", "창고" => "storage", "가로복도" => "quridoor_m", "화장실" => "bathroom",
+            "공부방1" => "r1_", "공부방2" => "r2_", "윗복도" => "upper", "로비" => "lobby", _ => null
+        };
+        if (key == null) return null;
+
+        // 찾을 곳 = 다른 방 자리들의 부모 (Main_MovePoint), 없으면 이름으로
+        Transform parent = null;
+        if (rooms != null)
+            foreach (var r in rooms)
+                if (r != null && r.standPoint != null && r.standPoint.parent != null) { parent = r.standPoint.parent; break; }
+        if (parent == null) { var go = GameObject.Find("Main_MovePoint"); if (go != null) parent = go.transform; }
+        if (parent == null) return null;
+
+        foreach (Transform c in parent)
+            if (c.name.ToLowerInvariant().Contains(key)) return c;
+        return null;
+    }
 
     // ================= 등장 =================
 
@@ -491,7 +550,7 @@ public class Yeonho : MonoBehaviour
         SetStatus($"{RoomName(room)} ({dist[room]}칸)");
     }
 
-    // 창고 안 부스럭: 연호가 창고에 있고 플레이어가 CCTV로 CAM07을 보고 있을 때만
+    // 창고 안 부스럭: 연호가 창고에 있고 플레이어가 CCTV로 CAM02를 보고 있을 때만
     void UpdateStorageListening()
     {
         if (sounds == null) return;

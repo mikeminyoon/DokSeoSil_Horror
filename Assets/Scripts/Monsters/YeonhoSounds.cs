@@ -3,7 +3,7 @@ using UnityEngine;
 // 연호 임시 소리 (구현노트 §15.24) — 진짜 소리는 나중에(Phase 8) 각 칸에 AudioClip만 넣으면 됨. 비우면 코드가 임시 소리를 만듦.
 //   ① 창문앞 도착: 숨소리 — 어디서든 들림 (유저 계획: 진짜 연출은 창문앞 복도 조명 깜빡 + 숨소리)
 //   ② 창고 들어감: 우당탕 — 어디서든 들림 (들어간 건 알 수 있음)
-//   ③ 창고 안: CAM07을 보고 있을 때만 부스럭·숨소리 반복 (아직 있는지 확인하는 방법 — FNAF2식)
+//   ③ 창고 안: CAM02(창고)를 보고 있을 때만 부스럭·숨소리 반복 (아직 있는지 확인하는 방법 — FNAF2식)
 //   나갈 땐 소리 없음 → 나갔는지 모름 (유저 설계: "간 줄 알았는데 사실 있었다")
 // 언제 울릴지는 연호(Yeonho.cs)가 정함 — 여기는 소리만 냄.
 // 씬에 없으면 연호가 자동으로 붙임. 연호가 꺼지면(방전 암전) Yeonho.OnDisable이 StopAll을 부름.
@@ -20,7 +20,7 @@ public class YeonhoSounds : MonoBehaviour
     [Range(0f, 1f)] public float storageInsideVolume = 0.6f;
 
     private AudioSource oneShot;      // 숨소리·우당탕 (한 번씩)
-    private AudioSource insideLoop;   // 창고 안 부스럭 (CAM07 볼 때만, 반복)
+    private AudioSource insideLoop;   // 창고 안 부스럭 (CAM02 볼 때만, 반복)
 
     void Awake()
     {

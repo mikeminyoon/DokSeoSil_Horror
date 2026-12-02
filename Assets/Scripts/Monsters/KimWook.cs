@@ -7,12 +7,15 @@ using System.Text.RegularExpressions;
 //
 // [등장] 20초마다 주사위 rand(0~9) < 밤별 AI → 성공하면 등장 (지직 스태틱 한 번).
 //        - CCTV 켜져 있으면 currentCamChance(50%) 확률로 "지금 보는 카메라"에 끼어듦
-//        - 아니면 CAM01~06 중 랜덤 (CAM07 창고는 화면이 원래 안 보여서 제외)
+//        - 아니면 화면이 보이는 카메라 중 랜덤 (CAM02 창고는 화면이 원래 안 보여서 제외 — 12-02 새 맵: 윗복도·로비 포함 7대)
 //        실패하면 그 20초는 안 나옴 → 리듬을 읽을 수 없음.
 // [위험] 그 카메라 화면을 밤별 노출 한계(지금 2초) 보면 → 점프스케어(CCTV 강제로 내려감) + 환기 오류.
 // [피함] 한 번 본 뒤 플레이어가 "직접" 다른 방으로 넘기거나 CCTV 끄면 → 그 자리에서 사라짐 (조용히).
 //        다른 귀신 때문에 지직거리는 동안은 피한 게 아님 → 시간만 잠깐 멈춤.
 // [안 마주침] 아무도 안 보면 다음 주사위 때 조용히 사라지거나 옮김 ("아직 있나?" 불안 유지 — 사라질 땐 지직 없음).
+//
+// [도는 카메라] 좌우로 도는 카메라(CctvPan)여도 김욱은 그 자리에 그대로 (12-02 유저 — 따라 돌지 않음)
+//        ⚠️ 카메라 각도를 크게 하면 김욱이 화면 밖으로 밀려나도 노출 시간은 참 (지금 각도 3~8°에선 화면 안)
 //
 // KimWook 모델에 직접 붙임. 숨길 때는 오브젝트를 끄지 않고 렌더러만 끔(스크립트가 계속 돌아야 해서).
 public class KimWook : MonoBehaviour
@@ -49,7 +52,7 @@ public class KimWook : MonoBehaviour
 
     [Header("카메라 앞 위치")]
     [Tooltip("비워두면 nodeParent(없으면 'KW_MovePoint')의 자식들을 이름 속 CAM 번호로 자동 정렬해서 채움")]
-    public Transform[] camNodes;        // 인덱스 = roomFeeds 인덱스 (0=CAM01 공부방1 ... 5=CAM06 세로복도)
+    public Transform[] camNodes;        // 인덱스 = roomFeeds 인덱스 = CAM 번호 - 1 (0=CAM01 세로복도 ... 7=CAM08 로비)
     public Transform nodeParent;
 
     [Header("참조 (비워두면 자동으로 찾음)")]
@@ -75,6 +78,13 @@ public class KimWook : MonoBehaviour
 
         renderers = GetComponentsInChildren<Renderer>(true);
         if (camNodes == null || camNodes.Length == 0) AutoFillNodes();
+        else if (monitor != null && monitor.roomFeeds != null && camNodes.Length != monitor.roomFeeds.Length)
+        {
+            // 칸 수가 CCTV 방 수와 다름 = 맵 바뀌기 전 목록 (12-02 — 옛 순서 6칸이 남아 있었음) → 이름으로 다시 채움
+            Debug.LogWarning($"김욱: Cam Nodes {camNodes.Length}칸 ≠ CCTV 방 {monitor.roomFeeds.Length}개 → KW_MovePoint 이름(CAM 번호)으로 다시 채움. " +
+                             "Inspector에서 Cam Nodes 크기를 0으로 해두면 이 경고 안 뜸");
+            AutoFillNodes();
+        }
 
         SetVisible(false);
         cycleTimer = cycleTime;
@@ -122,9 +132,10 @@ public class KimWook : MonoBehaviour
 
     bool IsValidRoom(int i)
     {
-        int storage = (monitor != null) ? monitor.storageRoomIndex : 6;
-        return i >= 0 && i < camNodes.Length && camNodes[i] != null && i != storage;
+        return i >= 0 && i < camNodes.Length && camNodes[i] != null && i != StorageIndex;
     }
+
+    int StorageIndex => (monitor != null) ? monitor.storageRoomIndex : 1;
 
     void Appear(int room)
     {
@@ -208,7 +219,9 @@ public class KimWook : MonoBehaviour
             return;
         }
 
-        camNodes = new Transform[6];
+        // 칸 수 = CCTV 방 수 (12-02 새 맵 8개 — 예전엔 6으로 고정이라 CAM07·08이 빠졌음)
+        int count = (monitor != null && monitor.roomFeeds != null && monitor.roomFeeds.Length > 0) ? monitor.roomFeeds.Length : 8;
+        camNodes = new Transform[count];
         foreach (Transform child in nodeParent)
         {
             var m = Regex.Match(child.name, @"cam\s*0?(\d+)", RegexOptions.IgnoreCase);
@@ -216,5 +229,11 @@ public class KimWook : MonoBehaviour
             int idx = int.Parse(m.Groups[1].Value) - 1;
             if (idx >= 0 && idx < camNodes.Length) camNodes[idx] = child;
         }
+
+        // 확인용 한 줄 (창고 칸은 원래 비어 있음)
+        var parts = new System.Collections.Generic.List<string>();
+        for (int i = 0; i < camNodes.Length; i++)
+            parts.Add($"CAM{i + 1}{(camNodes[i] != null ? "" : (i == StorageIndex ? " 창고(제외)" : " ★없음"))}");
+        Debug.Log("김욱 카메라 자리: " + string.Join(" / ", parts));
     }
 }
