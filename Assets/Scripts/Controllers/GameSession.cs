@@ -30,6 +30,7 @@ public static class GameSession
     {
         PendingNight = 0;
         ShowCardOnMenu = false;
+        AudioListener.pause = false;                 // 이전 플레이의 6시·GAME OVER 화면에서 멈춘 소리가 남지 않게
         SceneManager.sceneLoaded -= OnSceneLoaded;   // 두 번 등록 방지
         SceneManager.sceneLoaded += OnSceneLoaded;
     }
@@ -37,6 +38,9 @@ public static class GameSession
     // Loading 씬에 LoadingScreen을 안 붙였어도 멈추지 않게 자동으로 붙임 (11-30 — 붙이는 걸 빠뜨려서 로딩이 안 됐음)
     static void OnSceneLoaded(Scene scene, LoadSceneMode mode)
     {
+        // 6시·GAME OVER 화면에서 멈춘 소리(NightFlow) 다시 풀기 — AudioListener.pause는 씬이 바뀌어도 남음 (12-03)
+        AudioListener.pause = false;
+
         if (scene.name != LoadingSceneName) return;
         if (Object.FindAnyObjectByType<LoadingScreen>() != null) return;
         new GameObject("LoadingScreen (자동)").AddComponent<LoadingScreen>();

@@ -117,6 +117,7 @@ public class NightFlow : MonoBehaviour
     void StartClear()
     {
         Time.timeScale = 0f;   // 귀신·시스템 전부 멈춤
+        StopGameSounds();
         if (night < GameSession.LastNight) GameSession.SaveNextNight(night + 1);
         else GameSession.MarkCleared();
 
@@ -153,10 +154,19 @@ public class NightFlow : MonoBehaviour
     void ShowGameOver()
     {
         Time.timeScale = 0f;
+        StopGameSounds();
         var c = MenuUI.CreateCanvas("GameOver", 200);
         MenuUI.FullImage(c.transform, Color.black);
         MenuUI.Label(c.transform, "GAME OVER", 110, Vector2.zero, font);
         SetPhase(Phase.GameOverScreen);
+    }
+
+    // 6시·GAME OVER 화면 = 게임 소리 전부 멈춤 (12-03 유저 — 환기 사이렌이 6 AM 화면에서도 계속 울림)
+    //   Time.timeScale = 0은 소리를 못 멈춤(반복 재생 소리는 그대로) → 소리 전체를 일시정지
+    //   다음 씬이 열릴 때 GameSession이 다시 풂. 6 AM 종소리처럼 이 화면에서 낼 소리는 AudioSource.ignoreListenerPause = true
+    static void StopGameSounds()
+    {
+        AudioListener.pause = true;
     }
 
     // ④ 엔딩 (임시)

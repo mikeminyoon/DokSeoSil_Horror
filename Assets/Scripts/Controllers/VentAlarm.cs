@@ -5,6 +5,7 @@ using UnityEngine;
 //
 // [켜짐] 환기 오류 중 (리셋 진행 중에도 계속 — 리셋이 끝나야 꺼짐)
 // [꺼짐] 정상 / 배터리 방전 암전 / 배선 고장 중 (전기가 없으니까 — 복구되면 다시 울림)
+//        6시·GAME OVER 화면에선 NightFlow가 소리 전체를 멈춤 (12-03)
 //
 // VentilationSystem이 시작할 때 없으면 자동으로 붙임. 조절하려면 VentilationSystem 오브젝트에 미리 붙여둘 것.
 public class VentAlarm : MonoBehaviour

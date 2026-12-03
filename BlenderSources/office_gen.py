@@ -8,7 +8,9 @@ import bpy, bmesh, math
 from mathutils import Vector, Matrix
 
 STEEL, CERAMIC, HAZARD, RUBBER, DARK, COPPER, VOID = range(7)
-MAT_NAMES = ["Office_Steel", "Office_Ceramic", "Office_Hazard", "Conduit_Rubber", "Elec_MetalDark", "Office_Copper", "Office_Void"]
+BELL_BLACK, BELL_RED = 7, 8   # 비상 종 (12-03) — 검은 플라스틱 몸통 / 빨간 버튼
+MAT_NAMES = ["Office_Steel", "Office_Ceramic", "Office_Hazard", "Conduit_Rubber", "Elec_MetalDark", "Office_Copper", "Office_Void",
+             "Bell_BlackPlastic", "Bell_Red"]
 HAZARD_FILE = None        # build 스크립트가 경로를 넣음
 HAZARD_ASPECT = 4.0       # 줄무늬 그림 가로:세로 (512x128)
 
@@ -25,6 +27,8 @@ def materials():
         "Elec_MetalDark": dict(base=(0.03, 0.035, 0.04), metal=0.3, rough=0.7),
         "Office_Copper": dict(base=(0.55, 0.25, 0.12), metal=1.0, rough=0.35),
         "Office_Void": dict(base=(0.0, 0.0, 0.0), metal=0.0, rough=1.0),        # 완전 검정 (끝이 안 보이는 구멍)
+        "Bell_BlackPlastic": dict(base=(0.018, 0.018, 0.02), metal=0.0, rough=0.42),
+        "Bell_Red": dict(base=(0.62, 0.025, 0.02), metal=0.0, rough=0.22),       # 반짝이는 빨간 플라스틱
     }
     out = []
     for name in MAT_NAMES:

@@ -5,7 +5,7 @@
 > "이전 Claude를 그대로 옮긴다"는 목적으로 작성됨. 처음 읽고 이 프로젝트의
 > 설계 철학·완성 시스템·코드 구조·함정·남은 작업·협업 방식을 전부 파악할 것.
 >
-> **마지막 갱신: 2026-12-02** (Claude Code 세션 — ⭐맵 확장: 윗복도(CAM7)·로비(CAM8) 추가, **방 번호를 CAM 번호대로 전부 다시 매김**(roomFeeds = CAM 번호 − 1), 연호 지도 8방·로비 출발, 현승 루트 새로(화장실 더 자주), 김욱 8칸 자동 — 구현노트 §15.40 / 씬 적용 확인 완료. + **CCTV 카메라 좌우 회전 `CctvPan`**(씬: CAM5·6·8, 김욱은 그 자리에 — 유저) + 배터리 글자 `Battery: n%` — §15.41. 이전: 2026-12-01 — 3D 점프스케어 1단계(현우: 고개 휙 → 날아옴 + FOV 당김 → 원작 팬텀식 색 반전 잔상 = 화면 전환, 연쇄 갑툭튀 대기열), 창고 통로 환풍구 덮개, CCTV 오류 글자 깜빡임·AUDIO ONLY. 이전: 2026-11-30 — 창고런 2단계 윤석 완료, 스파크 조명 랜덤, Blender 연동 + 전기실 모델(주름관 13·큰 장비 6·빨간 램프 패널 정전 연동·천장 등). 이전: 2026-11-27 — 현우 스택 후폭풍 + 배선 고장 임시판, 환풍구 불빛에만 보임 + "등 뒤로" 갑툭튀, CCTV UI World 캔버스, 환풍구 자리 관리 + 현승 R3, 현우 1스택 시계 분 고장, 창고런 1단계(전기실 브레이커), 윤진 삭제·창고런 = 전기실만, 5시 배선 컷오프, ⭐연호 원작식 갈아엎기 — 종 = 옆방 유인 + 방 지도 + 창문/빼꼼/관리실 안, 창문앞 복도 조명 깜빡 + 실루엣).
+> **마지막 갱신: 2026-12-03** (Claude Code 세션 — 새 맵 첫 플레이(3·4일차) 분석 → 연호 3일차 1시 시작·5일차 AI 12·김욱 4·5일차 -1(유저, Inspector), 탁상등 = 방전 표시(코드 없음), 비상 종 모델(Blender), 6시·GAME OVER 화면 소리 전체 멈춤(사이렌 계속 버그) — 구현노트 §15.42. 이전: 2026-12-02 — ⭐맵 확장: 윗복도(CAM7)·로비(CAM8) 추가, **방 번호를 CAM 번호대로 전부 다시 매김**(roomFeeds = CAM 번호 − 1), 연호 지도 8방·로비 출발, 현승 루트 새로(화장실 더 자주), 김욱 8칸 자동 — 구현노트 §15.40 / 씬 적용 확인 완료. + **CCTV 카메라 좌우 회전 `CctvPan`**(씬: CAM5·6·8, 김욱은 그 자리에 — 유저) + 배터리 글자 `Battery: n%` — §15.41. 이전: 2026-12-01 — 3D 점프스케어 1단계(현우: 고개 휙 → 날아옴 + FOV 당김 → 원작 팬텀식 색 반전 잔상 = 화면 전환, 연쇄 갑툭튀 대기열), 창고 통로 환풍구 덮개, CCTV 오류 글자 깜빡임·AUDIO ONLY. 이전: 2026-11-30 — 창고런 2단계 윤석 완료, 스파크 조명 랜덤, Blender 연동 + 전기실 모델(주름관 13·큰 장비 6·빨간 램프 패널 정전 연동·천장 등). 이전: 2026-11-27 — 현우 스택 후폭풍 + 배선 고장 임시판, 환풍구 불빛에만 보임 + "등 뒤로" 갑툭튀, CCTV UI World 캔버스, 환풍구 자리 관리 + 현승 R3, 현우 1스택 시계 분 고장, 창고런 1단계(전기실 브레이커), 윤진 삭제·창고런 = 전기실만, 5시 배선 컷오프, ⭐연호 원작식 갈아엎기 — 종 = 옆방 유인 + 방 지도 + 창문/빼꼼/관리실 안, 창문앞 복도 조명 깜빡 + 실루엣).
 > 설계 결정 원문은 **구현노트 §15**(11-24: §15.1~11 / 11-25: §15.12~17 / 11-26: §15.18~24 / 11-27: §15.25~27)에 있다.
 
 ---
@@ -21,6 +21,7 @@
   - **전기실 주름관 (11-30):** `BlenderSources/ElectricRoom_Conduits.blend` + `conduit_gen.py`(경로 점 + 굵기 → 주름관·금속 커프·벽 클램프) + `build_conduits.py`(세트 13종). FBX 13개 = `Assets/Models/ElectricRoom/Conduits/` — Hang(S자)·Loop(U자)·Wall(벽+클램프) × Thin 3.5/Mid 7/Thick 11cm + Bundle_3·5 + Curtain_01·02(폭 1.5m 덩어리). 머티리얼 3개 Conduit_Rubber/Metal/Inner. 높이는 천장 3.3m 기준, 벽 모델은 벽 = 모델 뒤(-Z), 방 안쪽 = +Z. (가져오기 배율 1 — 유저가 씬에서 일부를 0.85 등으로 줄여 배치함)
   - **전기실 큰 장비 (11-30):** `BlenderSources/ElectricRoom_Equipment.blend` + `equip_gen.py`(박스·원통·스티커 조립) + `build_equipment.py` + `make_decals.py`(한글 스티커 아틀라스 — `uv run --with pillow`로 실행, 애플 SD 산돌고딕 Neo). FBX 6개 = `Assets/Models/ElectricRoom/Equipment/` — ControlCabinet(바닥, 원점 = 바닥) / JunctionBox·JunctionBox_Piped·ControlPanel·BreakerPanel(장식)·AccessPanel(벽, 원점 = 뒷면 한가운데). ⭐ **유저 결정: 가져오기 배율 0.85**(.meta `globalScale`, Blender에선 실제 크기로 만듦) → Scale 1로 놓으면 실제의 0.85배. 머티리얼 7개 `Elec_*`(LampGreen/Red·Display는 발광), 스티커 아틀라스 `Textures/ElecDecals.png`. 표지는 한국식(유저 결정). 움직이는 부품 분리 안 함(유저 — 어차피 안 보임). 남은 것: 작은 장치(계기·밸브·스위치·단말기·표시등·환풍기)·구조물(케이블 트레이·금속관·클램프·받침대·표지판 2종).
   - **관리실 퓨즈함 + 전선 (12-01, 구현노트 §15.35):** `Office_Props.blend` + `office_gen.py` + `build_office.py` + `make_hazard.py`. FBX = `Assets/Models/Office/Props/`(배율 0.85) — `Office_FusePanel`(자식 Fuse_1~3, **`FuseIndicator.cs`를 붙이면 현우 스택마다 하나씩 사라짐**) + 전선 11종(Drop·Run·Sag·Bundle·Dangle + 12-01 추가 Loop·DanglePair·SagBundle·CeilingRun·Corner·FloorCoil). 원점: 벽 모델 = 뒷면/벽, 천장 모델 = 천장 점. **흔들림 = `CableSway.cs`**(Pendulum: Loop·Dangle·DanglePair / Swing: Sag·SagBundle, §15.36) — 흔드는 전선은 Static 금지. **스파크 = `SparkBurst.cs`**(빈 오브젝트에 붙이면 파티클 자동 생성, `autoLoop`로 혼자 지지직 + `flashLight`, 재질 `Resources/Effects/Spark_Additive`, §15.37).
+  - **비상 종 (12-03, 구현노트 §15.42 — 12-04 PS2 스타일 로우폴리로 다시: 10각 버튼·각진 돔·스무딩 끔):** `build_bell.py`(+ `office_gen.py` 재질 `Bell_BlackPlastic`·`Bell_Red`) → `Office_Props.blend`, FBX `Assets/Models/Office/Props/Office_EmergencyBell.fbx`(배율 0.85) — 유저 레퍼런스(덮개 달린 빨간 버튼 상자)에서 덮개만 뺌. 원점 = 바닥 가운데, 앞 = Unity +Z, **빨간 버튼 = 자식 `Bell_Button`**(원점 = 눌리는 축). 클릭은 여전히 `EmergencyBellWorldCanvas` 버튼.
   - **빨간 램프 패널 + 천장 등 (11-30, 구현노트 §15.29):** `build_props.py` → `Elec_LampPanel`(바닥에 섬, 원점 = 바닥) + **`BreakerStatusLamps.cs`를 모델에 붙임**: 정전 중 빨강 깜빡 / 다 고치면 초록(`Panel_Lamp` 재질 칸만 MaterialPropertyBlock으로). Bloom·빨간 조명은 Phase 8. `Elec_CeilingLight_Long/Short` = 꺼진 장식 등(원점 = 천장 붙는 점), 전기실만.
 - **작업 언어:** 반드시 **한국어**
 - **레포:** https://github.com/mikeminyoon/DokSeoSil_Horror.git (private, git-lfs, 세션 끝마다 commit/push)
@@ -260,6 +261,7 @@ move_counter > 임계값 → 행동 굴림
 - **효과: 돌아다니는 중(유인 반응 중 포함)이든 창문앞이든 100% 스폰 전으로**(`Yeonho.EmergencyPush()`). **12-01부터 일반 종처럼 종소리 + 반응 텀 뒤에 사라짐**(`lureToSpawn` — 그동안 창문앞 모습 그대로, 창문앞 시간·빼꼼·즉사 판정 멈춤). **등장 전·빼꼼·관리실 안 = 헛방**(유저: "A안 + 창문 상황 아니어도 쓰면 처음으로"). 화장실·로비(위험 구역)에서 쓸 이유가 생김.
 - 누르면 효과와 무관하게 **횟수·쿨·배터리 소모.** **하루 2번(usesPerNight), 쿨 60초.**
 - **오디오 시스템과 별개:** 오디오 고장 중에도 작동, 소진해도 오디오 고장 안 남(그냥 안 눌림), 리셋으로 안 채워짐.
+- **3D 모델 + 빛남·눌림(12-03, §15.42):** 모델 `Office_EmergencyBell`(관리실 책상 쪽, 유저 배치) + `EmergencyBellModel.cs`(자동으로 붙음) — **쓸 수 있을 때(`IsReady` = 남은 횟수 + 쿨 아님 + 방전 아님)만 빨간 버튼이 빛남**(배선 고장 중에도 빛남), 누르면(`OnPressed`) 버튼이 쑥 들어갔다 올라옴. 클릭은 여전히 `EmergencyBellWorldCanvas` 버튼(모델 버튼 위로 옮겨져 있음).
 
 **창고 소리 (YeonhoSounds.cs — 임시, 구현노트 §15.24):** 창고 CAM02는 화면이 없어서 소리가 정보의 전부.
 - 들어갈 때 **우당탕**(어디서든 들림) / 안에 있는 동안 **CAM02를 보면 부스럭·숨소리**(`MonitorDisplay.IsShowingRoom`, 반복) / **나갈 땐 조용** → 나갔는지 확인하러 CAM02를 봐야 함.
@@ -284,7 +286,7 @@ move_counter > 임계값 → 행동 굴림
 - **원인(그 밖):** 셔터 공기 게이지(우리 고유, 따로 굴러감) — 닫고 5초(`closedGrace`)까지 공짜, 이후 초당 +1, `airLimit`(씬 12)이면 고장. 열면 초당 -1. / 김욱·준영 공격 → `BreakVent(이유)` 즉시.
 - **효과:** 셔터 강제 개방 + 못 닫음(`ShutterController.SetForcedOpen`) / 8초 후부터 12초마다 흐려짐 → 가장 어두운 순간 `ForceTransition()` (연호·armed 현승 둘 다 반응).
 - 흐려짐 검은 화면은 `blurOverlay` 비어 있으면 자동 생성(Overlay Canvas, sortingOrder 100 — 점프스케어를 잠깐 가릴 수 있음, Phase 8에서 정리).
-- **경보(`VentAlarm.cs`, §15.17):** 환기 오류 중 빨간 경고등 깜빡 + 임시 사이렌(환기에만 — 원작대로). 씬에선 `VentSystem`에 붙어 있고 `Lights/Siren` 라이트 연결됨. 깜빡 주기 씬 값 **1.1초**(유저 조정). 배선 고장 중엔 꺼짐.
+- **경보(`VentAlarm.cs`, §15.17):** 환기 오류 중 빨간 경고등 깜빡 + 임시 사이렌(환기에만 — 원작대로). **6시·GAME OVER 화면에선 `NightFlow`가 `AudioListener.pause`로 소리 전체를 멈춤**(12-03 — timeScale 0은 반복 소리를 못 멈춰서 사이렌이 6 AM 화면에서도 울렸음), `GameSession`이 씬 열릴 때 다시 풂. 씬에선 `VentSystem`에 붙어 있고 `Lights/Siren` 라이트 연결됨. 깜빡 주기 씬 값 **1.1초**(유저 조정). 배선 고장 중엔 꺼짐.
 - 흐려짐 씬 값: `blurInterval` **8초**, `fadeTime` **1.4초**(유저 조정 — 코드 기본값 12/0.5와 다름).
 - 리셋: `StartReset()` / `StartResetFor(초)`, 예방적 가능(환기 수치·공기 게이지 초기화). 완료 시 셔터 잠금만 해제.
 - 참조(shutter, transitionDetector)는 비어 있으면 자동으로 찾음.
@@ -321,6 +323,7 @@ move_counter > 임계값 → 행동 굴림
 - 방전 암전 정지 목록에 추가됨.
 
 ### 4.18 관리실 조명 (RoomLights.cs) + 배선 고장 (WiringFailure.cs) — 1차 (구현노트 §15.18)
+- **탁상등(12-03 유저, §15.42):** `SecurityRoom/Desks/TableLamp` + 자식 `Point Light` — 현우 2스택·배선 고장 땐 **켜진 채**, 방전 때만 꺼짐("탁상등 꺼짐 = 방전" — 관리실 불 꺼짐이 방전과 헷갈려서). 코드 없음: `lights`에 안 넣었으니 자동. ⚠️ `Lights`·`keepOnBlackout` 칸에 넣지 말 것.
 - **RoomLights:** 단계 0 정상 / 1 깜빡(8~20초마다) / 2 나감. `SetPowerCut`(배선 고장) / `RestoreAfterRepair`(정상으로) / `PowerOff`(방전, 영구). ⭐ **조명 규칙(12-01 유저): 배선 고장 = 관리실 조명(`lights`)만 / 방전 = 씬의 조명 전부**(`PowerOff`, 점프스케어 귀신 조명·`keepOnBlackout` 예외, Light만 든 오브젝트는 오브젝트째).
   - ⭐ **켜고 끄기(enabled)만** — 밝기·범위·색·위치 안 건드림. **라이트 Mode는 Realtime/Mixed**(Baked는 안 꺼짐). `lights` 비우면 임시 천장등 자동 생성 — 지금은 유저가 만든 `Lights/Real Light`가 연결돼 있음. 환풍구 불빛·Siren은 넣지 말 것(Siren은 오브젝트 켜둔 채 Light 컴포넌트만 꺼둠 — 오브젝트를 끄면 VentAlarm 경고등이 안 나옴).
 - **WiringFailure:** `Begin(이유)` → 관리실 전기 나감(조명·환풍구 불빛·CCTV·모니터·패널·시계·환기 경보 꺼짐, 셔터 열린 채 멈춤, **비상 종만 살아있음**, 귀신 계속 움직임, 연호 흉포). 밤당 1회.
@@ -394,7 +397,7 @@ move_counter > 임계값 → 행동 굴림
 ### 남은 귀신 (4마리)
 10. ~~김욱~~ → 1차 완료(4.16). ~~준영~~ → 1차 완료(4.17). ~~윤진~~ → 삭제(§15.23). ~~윤석~~ → 완료(4.19 — 태블릿 UI만 남음, 위 8번).
 11-1. ~~연호 원작식 재설계~~ → 완료(4.11, §15.24). 볼 것: 빼꼼 2.5초가 손에 맞는지, 종 횟수, 임시 소리 볼륨.
-11-2. **맵 확장 (12-02, §15.40) — 코드·씬 완료(씬 파일로 확인), 플레이 테스트 대기.** + CCTV 좌우 회전(§15.41, 씬 CAM5·6·8). ⭐ 첫 플레이: 5일차 연호 여전히 빠름(시뮬 v2 평균 32초 — 원인 = AI 9 → 16 점프, §15.40 끝) → 5일차 AI 낮추기 유저 결정 대기. 그 밖에, 현승 루트 길어진 만큼 cycleTime/AI.
+11-2. **맵 확장 (12-02, §15.40) — 코드·씬 완료(씬 파일로 확인), 플레이 테스트 대기.** + CCTV 좌우 회전(§15.41, 씬 CAM5·6·8). ⭐ 첫 플레이: 5일차 연호 여전히 빠름(시뮬 v2 평균 32초 — 원인 = AI 9 → 16 점프, §15.40 끝) → 12-03 유저 결정: **5일차 AI 12**. 3·4일차 플레이(§15.42): 3일차 연호 창문앞 0번(2시 시작 + AI 5) → **3일차 시작 1시**(유저), 김욱 AI 4일 5→4·5일 7→6(제안, 유저가 Inspector에서 — 씬 반영 확인 필요). 4일차는 창문앞 3번·비상 종 다 씀(OK), 김욱 공격 6·환기 오류 9로 바빴음. 그 밖에, 현승 루트 길어진 만큼 cycleTime/AI.
 
 ### 밤 진행 / 저장
 11. **밤 진행 구조 — 코드 완료(11-30), 유저 씬 작업·테스트 대기**(구현노트 §15.30): `GameSession`(저장·씬 이동, static) / `TitleMenu`(Menu 씬 — 버튼 → 노이즈 → 유저가 만든 밤 카드 `LoadingGruop` → Loading) / `LoadingScreen`(Loading 씬 — MainGame 미리 불러오기) / `NightFlow`(MainGame 시작 밝아짐·6시·게임오버·엔딩, GameManager 오브젝트) / `MenuUI`(임시 화면 도구). 6시 생존 → Menu 카드 모드 → Loading → 다음 밤. 밤마다 MainGame을 새로 불러옴. 죽음 → 자동 타이틀, 6시 → 바로 다음 밤, 엔딩 = 임시 사진, ESC = 종료. **MainGame을 바로 플레이하면 Inspector `currentNight` 그대로**(테스트 방식 유지). ⭐ **씬 이름 = `Menu`(타이틀, 빌드 0) / `Loading`(로딩, 유저가 만들 예정) / `MainGame`(게임)** — 유저가 정함, `GameSession` 상수와 같아야 함(처음 Title/Main으로 짜서 "빌드 목록에 없음" 오류 났었음). 임시 글자는 영어(한글 TMP 폰트 없음). 남은 것: 1일차 포스트잇·3일차 통로 메모(UI).

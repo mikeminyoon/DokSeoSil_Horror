@@ -22,6 +22,10 @@ public class EmergencyBell : MonoBehaviour
 
     [HideInInspector] public bool inputLocked = false;   // 방전 암전: 버튼 숨김 + 작동 안 함 (BatteryBlackout가 세팅)
 
+    // 3D 모델(EmergencyBellModel)용 (12-03) — 빨간 버튼 빛남·눌림
+    public bool IsReady => !inputLocked && usesLeft > 0 && cooldownTimer <= 0f;   // 지금 누르면 작동하나
+    public event System.Action OnPressed;                                         // 버튼이 눌린 순간 (작동 여부와 상관없이)
+
     private int usesLeft;
     private float cooldownTimer = 0f;
 
@@ -30,6 +34,22 @@ public class EmergencyBell : MonoBehaviour
         usesLeft = usesPerNight;
         if (viewController == null) viewController = FindAnyObjectByType<ViewController>();
         if (yeonho == null) yeonho = FindAnyObjectByType<Yeonho>();
+        AttachModel();
+    }
+
+    // 씬에 놓은 비상 종 모델(Office_EmergencyBell…)에 EmergencyBellModel이 없으면 자동으로 붙임
+    //   (12-01 창고 통로 환풍구 덮개를 안 붙여서 안 열렸던 일 — 모델만 놓으면 되게)
+    void AttachModel()
+    {
+        if (FindAnyObjectByType<EmergencyBellModel>() != null) return;
+        foreach (var t in FindObjectsByType<Transform>())
+        {
+            if (!t.name.StartsWith("Office_EmergencyBell") || t.Find("Bell_Button") == null) continue;
+            var m = t.gameObject.AddComponent<EmergencyBellModel>();
+            m.bell = this;
+            Debug.Log($"비상 종 모델 '{t.name}'에 EmergencyBellModel 자동으로 붙임 (빨간 버튼 빛남·눌림)");
+            return;
+        }
     }
 
     void Update()
@@ -51,6 +71,8 @@ public class EmergencyBell : MonoBehaviour
     public void PressEmergencyBell()
     {
         if (inputLocked) return;   // 방전 암전
+
+        OnPressed?.Invoke();       // 모델 버튼이 쑥 들어감 (횟수·쿨이 없어도 눌리긴 함 — 작동만 안 함)
 
         // 횟수 소진 → 그냥 안 눌림 (오디오와 무관)
         if (usesLeft <= 0)
