@@ -175,8 +175,8 @@ ViewController 100 → CCTV 200 → Panel 300. (GameManager는 기본 순서지�
 ### 4.6-1 3D 점프스케어 (JumpscareDirector.cs + JumpscareActor.cs) — 1단계, 현우부터 (구현노트 §15.39)
 - 흐름: ① 귀신은 처음부터 씬에 놓은 자리에 서 있음(애니 첫 프레임 멈춤) + 지금 보던 방향 → 귀신 얼굴로 고개 휙 ② 다 돌면 잠깐 멈칫 → 애니 시작 + 얼굴이 시선 줄을 따라 일직선으로 날아옴 + **시야각(FOV) 83° → `zoomFov` 45°로 확 당김**(캡처 직후 복구)(**카메라 고정, 떨림만** — 예전엔 카메라가 얼굴을 따라가서 둥둥 떠 보였음. 패널·CCTV 앞에 나가 있던 카메라도 고개 돌리는 동안 의자 자리로 같이 돌아옴 — 패널 Exit 순간 당할 때 엉뚱한 데를 보던 문제. 렉 프레임이 와도 연출은 한 프레임 1/30초씩만 진행. 고개 위아래는 `maxLookDown` 10°/`maxLookUp` 30°까지만 — 웅크린 현우 때문에 바닥을 보던 문제, 얼굴은 마지막에 화면 가운데로) ③ 덮친 순간 게임 화면(RT)을 복사해 잔상으로 0.3초 → **원작 FNAF3 팬텀처럼 색 반전(네거티브, `Resources/Effects/JumpscareFlash.shader`, 감마 기준) + 그 순간 강제 화면 전환(`ForceTransition` — 현승 armed STRIKE1·연호 시야 상실로 연쇄 갑툭튀)** → 0.3초 멈춤 → 1초 투명해지며 사라짐(유저가 원작 보고 정함)(12-01 유저가 원작 화면 7장으로 확정 — 노이즈·어두워짐·화이트아웃 다 거쳐서). 재생 중에 또 오면 끝난 뒤 이어서(3D는 Director 대기열, 빨간 화면은 `JumpscareOverlay` 대기) ④ **덮친 쪽 시야 구역에 머묾**(원래 보던 곳으로 안 돌아감 — 유저). 즉사는 잔상이 멈춘 채 GAME OVER로.
 - 잠금·`IsPlaying`은 `JumpscareOverlay.BeginExternal/EndExternal`을 빌려 씀(빨간 화면 없음) → 연호 연속 즉사·창고런 차단 그대로.
-- `JumpscareActor` = 점프스케어 **전용 복사본**(게임 속 귀신과 별개)에 붙임: 빈 오브젝트 + 자식 모델(애니메이터, 점프스케어 애니 = 기본 상태). `ghostId`로 귀신이 찾음, **자리·방향 = 씬에 놓은 그대로**(코드가 몸을 안 돌림, `faceCamera`로 켤 수 있음), Head 뼈 자동 조준(`Look Target` = 귀신 얼굴 — 카메라 0.6m 안의 점은 무시, Head 뼈 뿌리는 목 위쪽이라 눈이 위로 보임 → `endHeightOffset`이나 코 위치 Look Target), 끝 자세를 한 프레임 그린 뒤 캡처, 모델 아래 Point Light는 점프스케어 때만 켜짐. ⋮ "테스트: 점프스케어 재생".
-- 연결된 귀신: **현우**(`PlayJumpscare` — 액터 없으면 예전 빨간 화면). 나머지(현승·연호·김욱·준영·윤석)는 아직 빨간/보라 화면. **애니메이션은 유저가 Unity에서 직접** — 현우 = `Assets/Animations/Hyunwoo/HyunwooJumpscare.anim`(모델 Animator 기본 상태). 애니 시간은 감독이 직접 몰고(Loop·렉 무관), 애니 마지막 자세의 얼굴이 카메라 앞에 오도록 날아오는 끝을 계산 → 애니가 몸을 움직여도 됨, 날아오는 시간 = 애니 길이(`matchClipLength`). 현승·연호는 리깅 모델을 유저가 추가 예정, 김욱은 얼굴 확대식(리깅 안 함). 소리는 유저가 나중에.
+- `JumpscareActor` = 점프스케어 **전용 복사본**(게임 속 귀신과 별개)에 붙임: 빈 오브젝트 + 자식 모델(애니메이터, 점프스케어 애니 = 기본 상태). `ghostId`로 귀신이 찾음, **자리·방향 = 씬에 놓은 그대로**(코드가 몸을 안 돌림, `faceCamera`로 켤 수 있음), Head 뼈 자동 조준(`Look Target` = 귀신 얼굴 — 카메라 0.6m 안의 점은 무시, Head 뼈 뿌리는 목 위쪽이라 눈이 위로 보임 → `endHeightOffset`이나 코 위치 Look Target), 끝 자세를 한 프레임 그린 뒤 캡처, 모델 아래 Point Light는 점프스케어 때만 켜짐. ⋮ "테스트: 점프스케어 재생". **받아 온 애니(믹사모)용(12-04):** `removeAnimMove`(애니 속 앞으로 가는 이동을 빼고 제자리 자세만 — Hips 수평 이동 고정) + `animStart`/`animEnd`(쓸 구간) — 구간은 날아오는 시간에 맞춰 재생. **점프로 덮치기(12-04 준영):** `jumpHeight`(솟는 높이, 0 = 일직선)·`jumpPeak`(꼭대기 순간)·`lungeEase`(1 고르게 ~ 2 끝에 확 = 기본).
+- 연결된 귀신: **현우**(`PlayJumpscare` — 액터 없으면 예전 빨간 화면) + **준영**(12-04, ghostId `JoonYoung`, 같은 방식 — §15.43). **잔상 규칙(유저 12-04): 비즉사 = 전부 색 반전 / 즉사(연호·윤석) = 덮친 화면 그대로 멈춤 → TV 지직 → GAME OVER**(A안, 구현 예정). 윤석 = 게임 속 윤석 숨기고 점프스케어용 윤석만(얼굴 쪽 Point Light) — **전기실 모드**(`Play(액터, roomView)`: 카메라만 방 자리로 물러나며 고개, 관리실 몸·시야 구역 안 건드림) + `BreakerRoom.Kill` 연결 완료(12-04). **윤석 = `style` PopUp(프레디 1식 갑툭튀: 화면 확 내려짐 `dropTime` → 한 박자 `popDelay` → 정해진 시점 `popView`에서 씬에 놓은 자리에 툭 + 발작 애니)**. **즉사 끝(12-05 유저, 원작식) = 애니 끝나자마자 하얗게 → `whiteFade` 0.18초에 빠지며 → 뒤에 스태틱 영상(`staticVideo` VideoClip — 한 번 재생, **영상이 끝나면 GAME OVER**, GAME OVER 화면에서 `StopMedia`로 영상·소리 멈춤 / 비우면 코드 TV 스태틱 `lethalStatic`초) → `ReadyForGameOver`**(노이즈 덮기·덮친 화면 멈춤은 유저가 맛없다고 해서 삭제) / `NightFlow`는 GAME OVER를 3D 점프스케어가 끝까지 나온 뒤에(최대 `gameOverMaxWait` 8초). 나머지(현승·연호·김욱·준영·윤석)는 아직 빨간/보라 화면. **애니메이션은 유저가 Unity에서 직접** — 현우 = `Assets/Animations/Hyunwoo/HyunwooJumpscare.anim`(모델 Animator 기본 상태). 애니 시간은 감독이 직접 몰고(Loop·렉 무관), 애니 마지막 자세의 얼굴이 카메라 앞에 오도록 날아오는 끝을 계산 → 애니가 몸을 움직여도 됨, 날아오는 시간 = 애니 길이(`matchClipLength`). 현승·연호는 리깅 모델을 유저가 추가 예정, 김욱은 얼굴 확대식(리깅 안 함). 소리는 유저가 나중에.
 
 ### 4.7 GameManager.cs — COMPLETE 기초
 - static Instance(Awake). **`public static int Night`** — 모든 스크립트가 밤 숫자를 여기서 읽음(GameManager 없으면 1).
@@ -332,6 +332,7 @@ move_counter > 임계값 → 행동 굴림
   - 테스트: `BeginForTest()` — StorageRun 우클릭 메뉴 "테스트: 지금 정전 내기".
   - **5시 컷오프:** `cutoffHour` 5 이후엔 안 남(`CanBegin`) — 현우 3스택이 5시 넘어 나오면 배터리 -15로 대신(§15.23).
   - 복구 시점에 배터리 방전이면 복구 안 함(방전 암전이 우선). 방전 암전이 WiringFailure를 끔.
+  - **패널 보던 중 정전(12-05):** 패널 화면은 바로 꺼지고 `panelCloseDelay` 0.4초 꺼진 패널을 보다가 Exit와 똑같이 물러남(`PanelController.PowerCutClose`) — 예전엔 조명 꺼짐과 같은 프레임에 물러나서 뚝 끊긴 느낌.
 - 둘 다 static `Instance` + `GetOrCreate()` — 씬에 없으면 현우 Start가 만듦.
 - 셔터·모니터·시계에 `PowerOn()` 있음(배선 복구 전용 — 방전 땐 안 부름). `PowerOff()`는 둘이 같이 씀.
 
@@ -358,6 +359,7 @@ move_counter > 임계값 → 행동 굴림
 - **씬에 저장된 Inspector 값이 코드 기본값보다 우선.** 코드 기본값을 바꿔도 이미 씬에 있는 컴포넌트엔 반영 안 됨 → 유저에게 Inspector 수정 요청하거나 씬 값 확인.
 - **밤 숫자 필드를 스크립트마다 만들지 말 것.** `GameManager.Night`만 읽기(4번 머리말 참고).
 - **테스트할 밤은 플레이 누르기 전에 바꿀 것.** 플레이 중에 `currentNight`를 바꾸면 밤 길이(Start에서 1회)·현승 첫 루트·현우 첫 허공 대기가 이전 밤 기준으로 남음 → 방문 횟수가 적게 나옴(2026-11-26 "3일차인데 현승·현우가 한 번씩만" 원인, §15.22). 로그 `=== 밤 N 시작` 줄로 확인.
+- **`MovePoints` 부모를 옮기면 귀신 지점이 전부 같이 끌려감(12-04 실제로 겪음 — 약 59m 밀려서 연호·현우·김욱이 맵 밖으로).** 지점 하나를 옮길 땐 자식을 잡았는지 확인. Hierarchy에서 `MovePoints` 왼쪽 손 모양(Scene Picking)을 **Alt+클릭**하면 부모만 Scene 뷰에서 안 잡힘. Claude는 씬을 커밋하기 전에 무브포인트 위치를 이전 커밋과 비교할 것.
 - **Debug.Log 폭주 = 렉.** 매 틱 로그 빼고 ★ 상태 전환 로그만.
 - **카메라 복귀 버그(해결됨):** 어중간한 위치를 home으로 저장하면 이상한 데로 복귀. → homeLocalPos를 Start에서 1회 고정.
 - **World Space Canvas 스케일:** 처음 만들면 거대함. Scale 0.001부터.

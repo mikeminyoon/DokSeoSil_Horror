@@ -15,8 +15,13 @@ using UnityEngine.UI;
 //      → 그대로 멈춤(afterHold) → 투명해지며 원래 화면이 비쳐 보이다 사라짐(afterFade — 원작 6·7번 회색 화면)
 //   ⑤ 끝: 덮친 쪽 시야 구역에 머묾(원래 보던 곳으로 안 돌아감, 유저 결정) → 조작 풀림
 //   조작 잠금·"재생 중"은 JumpscareOverlay.BeginExternal/EndExternal을 빌려 씀 (연호·창고런이 IsPlaying을 그대로 읽음)
-//   즉사(lethal)면 잔상이 안 사라지고 멈춘 채 → GAME OVER 흐름(NightFlow)
+//   즉사(lethal)면 (12-05 유저 — 원작처럼) 애니가 끝나자마자 화면이 하얘짐 → 아주 빠르게 하얀색이 빠지며(whiteFade)
+//     그 뒤로 스태틱 영상(staticVideo, 비우면 코드로 만든 TV 스태틱)이 나옴 → lethalStatic초 → GAME OVER(NightFlow)
+//     NightFlow는 ReadyForGameOver까지 기다렸다가 GAME OVER 화면을 띄움
+//     (12-04에 해 본 "덮친 화면 멈춤 → 지직 뿅" / "가로 노이즈가 점점 덮기"는 유저가 맛없다고 해서 버림)
 //   이미 재생 중일 때 또 오면: 버리지 않고 지금 것이 끝난 뒤 이어서 (즉사가 우선) — 연쇄 갑툭튀
+//   전기실 모드(12-04 윤석): Play(액터, 카메라 자리) — 관리실 몸(플레이어)·시야 구역은 안 건드리고
+//     카메라만 그 자리에서(패널 앞이었으면 방 자리로 물러나며) 귀신 쪽으로 고개를 돌림
 public class JumpscareDirector : MonoBehaviour
 {
     public static JumpscareDirector Instance { get; private set; }
@@ -29,10 +34,48 @@ public class JumpscareDirector : MonoBehaviour
 
     public bool IsPlaying => phase != Phase.Idle;
 
-    enum Phase { Idle, Turn, Hold, Lunge, Impact, AfterHold, AfterFade, Frozen }
+    // GAME OVER 화면을 띄워도 되나 (NightFlow가 읽음) — 점프스케어 없음, 또는 즉사 스태틱이 끝난 뒤
+    //   스태틱 영상이 있으면 영상이 끝까지 나온 뒤 (12-05 유저 — 영상 끝나기 전에 GAME OVER로 넘어가 버렸음)
+    //   영상이 없으면(코드 스태틱) lethalStatic초 뒤
+    public bool ReadyForGameOver
+    {
+        get
+        {
+            if (phase == Phase.Idle) return true;
+            if (phase != Phase.WhiteStatic || cur == null) return false;
+            if (usingVideo) return videoDone || t >= cur.whiteFade + (float)cur.staticVideo.length + 2f;   // 영상이 안 끝나면 안전장치
+            return t >= cur.whiteFade + cur.lethalStatic;
+        }
+    }
+
+    // 즉사 스태틱 영상이 지금 나오는 중 (NightFlow가 안전장치 시간이 지나도 영상은 끝까지 보여주게)
+    public bool PlayingLethalVideo => phase == Phase.WhiteStatic && usingVideo && !videoDone;
+
+    enum Phase { Idle, Turn, Hold, Lunge, Impact, AfterHold, AfterFade, Drop, PopWait, Scream, WhiteStatic }
+    private bool popUp = false;   // 갑툭튀(프레디 1식) — 카메라는 월드 자리(homeWorldPos/lookWorldRot)로
     private Phase phase = Phase.Idle;
     private float t = 0f;
     private JumpscareActor cur, queued;   // queued = 지금 것 끝나고 이어서 할 것 (연쇄)
+    private Transform queuedHome;
+
+    // 전기실 모드 (관리실 밖 — 카메라 자리를 따로 받음)
+    private bool inPlace = false;
+    private Vector3 homeWorldPos, fromWorldPos;
+    private Quaternion lookWorldRot, fromWorldRot;
+
+    // 즉사 끝: 하얀 화면(whiteImg) → 빠르게 빠짐 → 그 뒤 스태틱(staticImg = 영상 또는 코드 스태틱)
+    private RawImage staticImg;
+    private RawImage whiteImg;
+    private Texture2D staticTex;          // 코드로 만든 TV 스태틱 (영상이 없거나 아직 준비 안 됐을 때)
+    private Color32[] staticBuf;
+    private float staticTimer;
+    const int StaticW = 160, StaticH = 120;
+    private UnityEngine.Video.VideoPlayer video;   // 스태틱 영상 (JumpscareActor.staticVideo) — 한 번만 재생
+    private RenderTexture videoRT;
+    private AudioSource videoAudio;       // 영상 소리
+    private bool usingVideo = false;      // 이번 즉사에 영상을 씀
+    private bool videoDone = false;       // 영상이 끝까지 나옴
+    private bool videoShown = false;      // 영상 화면이 한 번이라도 나옴 (끝난 뒤에도 마지막 장면 그대로)
 
     private ViewController view;
     private JumpscareOverlay overlay;
@@ -68,6 +111,8 @@ public class JumpscareDirector : MonoBehaviour
         if (Instance == this) Instance = null;
         if (snap != null) { snap.Release(); Destroy(snap); }
         if (flashMat != null) Destroy(flashMat);
+        if (staticTex != null) Destroy(staticTex);
+        if (videoRT != null) { videoRT.Release(); Destroy(videoRT); }
     }
 
     void FindRefs()
@@ -116,15 +161,22 @@ public class JumpscareDirector : MonoBehaviour
     // 점프스케어 시작 — 받아들였으면 true (귀신 쪽은 false면 예전 빨간 화면으로)
     public bool Play(JumpscareActor a)
     {
+        return Play(a, null);
+    }
+
+    // cameraHome을 주면 전기실 모드 — 카메라가 그 자리로 가며 귀신 쪽으로 고개를 돌림 (관리실 몸·시야 구역은 안 건드림)
+    public bool Play(JumpscareActor a, Transform cameraHome)
+    {
         if (a == null) return false;
         FindRefs();
-        if (cam == null || player == null) return false;
+        if (cam == null || (cameraHome == null && player == null)) return false;
         if (phase != Phase.Idle)
         {
             // 연쇄: 지금 것이 끝난 뒤 이어서 (하나만 기억 — 즉사가 비즉사보다 우선, 같은 귀신이 또 온 건 무시)
             if (a != cur && (queued == null || (a.lethal && !queued.lethal)))
             {
                 queued = a;
+                queuedHome = cameraHome;
                 Debug.Log($"점프스케어 대기 — {a.ghostId} ({cur.ghostId} 끝나면 이어서)");
             }
             return true;
@@ -132,20 +184,45 @@ public class JumpscareDirector : MonoBehaviour
 
         cur = a;
         worstFrame = 0f;
+        inPlace = cameraHome != null;
         if (overlay != null) overlay.BeginExternal();   // 조작 잠금 + 재생 중
-        GetCamHome();
-        camFromPos = cam.transform.localPosition;       // 패널·CCTV 앞에 나가 있었으면 여기서부터 집으로
-        camFromRot = cam.transform.localRotation;
         baseFov = cam.fieldOfView;
+        if (staticImg != null) staticImg.enabled = false;
+        if (whiteImg != null) whiteImg.enabled = false;
+        if (afterImg != null) afterImg.enabled = true;
+        if (a.lethal && a.staticVideo != null) PrepareVideo(a.staticVideo);   // 끝날 때 바로 나오게 미리 준비
+        popUp = a.style == JumpscareActor.Style.PopUp;
+        if (popUp) { StartPopUp(a, cameraHome); return true; }
 
-        Vector3 approxCam = player.position + player.rotation * camHomePos;
-        a.ShowFrozen();                       // 처음부터 그 자리에 보임 (애니 첫 프레임에 멈춤)
-        a.PlaceAt(approxCam);                 // 씬에 놓은 자리·방향 그대로
-        Vector3 headStart = a.FacePoint(approxCam);
-        turnFrom = player.rotation;
-        turnTo = BodyRotToLookAt(headStart, a);
-        Vector3 camPos = player.position + turnTo * camHomePos;   // 다 돌았을 때 카메라 자리
-        Vector3 camFwd = turnTo * camHomeRot * Vector3.forward;   // 다 돌았을 때 카메라가 보는 방향 (화면 가운데)
+        Vector3 approxCam, headStart, camPos, camFwd;
+        if (inPlace)
+        {
+            // 전기실: 카메라 지금 자리 → 방 자리(cameraHome)로 물러나며, 귀신 얼굴 쪽으로 고개
+            fromWorldPos = cam.transform.position;
+            fromWorldRot = cam.transform.rotation;
+            homeWorldPos = cameraHome.position;
+            approxCam = homeWorldPos;
+            a.ShowFrozen();
+            a.PlaceAt(approxCam);
+            headStart = a.FacePoint(approxCam);
+            lookWorldRot = LookRot(ClampPitch(headStart - homeWorldPos, a));
+            camPos = homeWorldPos;
+            camFwd = lookWorldRot * Vector3.forward;
+        }
+        else
+        {
+            GetCamHome();
+            camFromPos = cam.transform.localPosition;       // 패널·CCTV 앞에 나가 있었으면 여기서부터 집으로
+            camFromRot = cam.transform.localRotation;
+            approxCam = player.position + player.rotation * camHomePos;
+            a.ShowFrozen();                       // 처음부터 그 자리에 보임 (애니 첫 프레임에 멈춤)
+            a.PlaceAt(approxCam);                 // 씬에 놓은 자리·방향 그대로
+            headStart = a.FacePoint(approxCam);
+            turnFrom = player.rotation;
+            turnTo = BodyRotToLookAt(headStart, a);
+            camPos = player.position + turnTo * camHomePos;   // 다 돌았을 때 카메라 자리
+            camFwd = turnTo * camHomeRot * Vector3.forward;   // 다 돌았을 때 카메라가 보는 방향 (화면 가운데)
+        }
 
         // 날아오는 끝 자리: 마지막 자세의 얼굴이 화면 가운데, 카메라 앞 endDistance에 오도록
         //   애니메이션이 몸을 올리거나 움직이는 만큼은 빼고 계산 — 애니 마지막 자세를 잠깐 재 보고 다시 첫 프레임으로
@@ -159,11 +236,38 @@ public class JumpscareDirector : MonoBehaviour
         if (a.codeLunge && toHead.magnitude > a.endDistance)
             lungeTo += (camPos + camFwd * a.endDistance + Vector3.up * a.endHeightOffset) - headEnd;
 
-        Debug.Log($"★ 점프스케어 — {a.ghostId}{(a.lethal ? " (즉사)" : "")}");
-        if (!a.turnCamera) SetCamLocal(1f);   // 안 돌리더라도 카메라는 의자 자리로
+        Debug.Log($"★ 점프스케어 — {a.ghostId}{(a.lethal ? " (즉사)" : "")}{(inPlace ? " [전기실 모드]" : "")}");
+        if (!a.turnCamera)   // 안 돌리더라도 카메라는 제자리(의자 / 방 자리)로
+        {
+            if (inPlace) cam.transform.SetPositionAndRotation(homeWorldPos, lookWorldRot);
+            else SetCamLocal(1f);
+        }
         phase = a.turnCamera ? Phase.Turn : Phase.Hold;
         t = 0f;
         return true;
+    }
+
+    // 갑툭튀(프레디 1식, 12-04 윤석): ① 화면이 확 내려짐(지금 보던 데 → 정해진 시점, dropTime) ② 적막 한 박자(popDelay)
+    //   ③ 씬에 놓은 자리에 툭 나타나 애니메이션(발작 — 길이 = 애니 길이 또는 Lunge Time), 카메라는 그 시점 고정 + 떨림
+    //   ④ 덮친 화면 → 잔상 (즉사면 멈춤 → 지직)
+    void StartPopUp(JumpscareActor a, Transform cameraHome)
+    {
+        fromWorldPos = cam.transform.position;
+        fromWorldRot = cam.transform.rotation;
+        if (a.popView != null) { homeWorldPos = a.popView.position; lookWorldRot = a.popView.rotation; }
+        else if (cameraHome != null) { homeWorldPos = cameraHome.position; lookWorldRot = cameraHome.rotation; }
+        else
+        {
+            // 관리실: 의자 자리 (몸 방향 그대로 — CCTV·패널 보던 중이면 내려지는 것처럼)
+            GetCamHome();
+            homeWorldPos = player.position + player.rotation * camHomePos;
+            lookWorldRot = player.rotation * camHomeRot;
+        }
+        a.Hide();   // 내려지는 동안은 안 보임 → 다 내려진 뒤 툭
+        Debug.Log($"★ 점프스케어(갑툭튀) — {a.ghostId}{(a.lethal ? " (즉사)" : "")}");
+        phase = a.dropTime > 0.001f ? Phase.Drop : Phase.PopWait;
+        if (phase == Phase.PopWait) cam.transform.SetPositionAndRotation(homeWorldPos, lookWorldRot);
+        t = 0f;
     }
 
     static Quaternion LookRot(Vector3 dir)
@@ -198,9 +302,19 @@ public class JumpscareDirector : MonoBehaviour
                 {
                     float k = Mathf.Clamp01(t / Mathf.Max(0.01f, cur.turnTime));
                     k = k * k * (3f - 2f * k);
-                    player.rotation = Quaternion.Slerp(turnFrom, turnTo, k);
-                    SetCamLocal(k);   // 패널·CCTV 앞에 나가 있던 카메라도 같이 돌아옴
-                    if (t >= cur.turnTime) { player.rotation = turnTo; SetCamLocal(1f); phase = Phase.Hold; t = 0f; }
+                    if (inPlace)
+                        cam.transform.SetPositionAndRotation(Vector3.Lerp(fromWorldPos, homeWorldPos, k), Quaternion.Slerp(fromWorldRot, lookWorldRot, k));
+                    else
+                    {
+                        player.rotation = Quaternion.Slerp(turnFrom, turnTo, k);
+                        SetCamLocal(k);   // 패널·CCTV 앞에 나가 있던 카메라도 같이 돌아옴
+                    }
+                    if (t >= cur.turnTime)
+                    {
+                        if (inPlace) cam.transform.SetPositionAndRotation(homeWorldPos, lookWorldRot);
+                        else { player.rotation = turnTo; SetCamLocal(1f); }
+                        phase = Phase.Hold; t = 0f;
+                    }
                 }
                 break;
 
@@ -211,13 +325,16 @@ public class JumpscareDirector : MonoBehaviour
             case Phase.Lunge:
                 {
                     float k = Mathf.Clamp01(t / lungeDur);
-                    float e = k * k;                                   // 점점 빨라지며 확
-                    if (cur.codeLunge) cur.transform.position = Vector3.Lerp(lungeFrom, lungeTo, e);
+                    float e = Mathf.Pow(k, Mathf.Max(1f, cur.lungeEase));   // 기본 2 = 점점 빨라지며 확 (현우)
+                    // 점프(준영): 솟았다가 떨어지며 덮침 — 끝(k = 1)엔 0이라 얼굴은 정확히 카메라 앞
+                    if (cur.codeLunge) cur.transform.position = Vector3.Lerp(lungeFrom, lungeTo, e) + Vector3.up * cur.JumpOffset(k);
                     cur.SetAnimTime(t);                                // 애니메이션도 같은 시계로
                     // 시야각 확 당김 (끝에 몰아서)
                     if (cur.zoomFov > 0.1f) cam.fieldOfView = Mathf.Lerp(baseFov, cur.zoomFov, Mathf.Pow(k, cur.zoomSharpness));
                     // 카메라는 고정 — 떨림만
-                    cam.transform.localPosition = camHomePos + Random.insideUnitSphere * cur.shakeAmount * (0.3f + 0.7f * k);
+                    Vector3 shake = Random.insideUnitSphere * cur.shakeAmount * (0.3f + 0.7f * k);
+                    if (inPlace) cam.transform.position = homeWorldPos + shake;
+                    else cam.transform.localPosition = camHomePos + shake;
                     // 끝 자세(얼굴이 정확히 끝 자리)를 한 프레임 그려 놓고 다음 프레임에 캡처
                     //   (12-01 유저: "얼굴이 가끔 너무 위" — 예전엔 끝나기 직전 프레임을 캡처해서, 프레임 타이밍에 따라
                     //    덜 날아온(점점 빨라지는 끝이라 6~13% 모자란) 자세가 찍혔고, 시야각을 당겨 놓아서 그 차이가 크게 보였음)
@@ -225,8 +342,46 @@ public class JumpscareDirector : MonoBehaviour
                 }
                 break;
 
+            case Phase.Drop:   // 갑툭튀 ① 화면이 확 내려짐
+                {
+                    float k = Mathf.Clamp01(t / Mathf.Max(0.01f, cur.dropTime));
+                    k = k * k * (3f - 2f * k);
+                    cam.transform.SetPositionAndRotation(Vector3.Lerp(fromWorldPos, homeWorldPos, k), Quaternion.Slerp(fromWorldRot, lookWorldRot, k));
+                    if (t >= cur.dropTime) { cam.transform.SetPositionAndRotation(homeWorldPos, lookWorldRot); phase = Phase.PopWait; t = 0f; }
+                }
+                break;
+
+            case Phase.PopWait:   // 갑툭튀 ② 적막 한 박자 → 툭
+                if (t >= cur.popDelay)
+                {
+                    cur.ShowFrozen();
+                    cur.PlaceAt(homeWorldPos);                 // 씬에 놓은 자리·방향 그대로
+                    lungeDur = Mathf.Max(0.05f, cur.PopDuration);   // Pop Hold Time(애니 반복) 또는 애니 한 번
+                    cur.SetPopTime(0f);
+                    phase = Phase.Scream; t = 0f;
+                }
+                break;
+
+            case Phase.Scream:   // 갑툭튀 ③ 애니메이션 (발작) — 카메라는 그 시점 고정, 떨림만
+                {
+                    cur.SetPopTime(Mathf.Min(t, lungeDur));
+                    cam.transform.SetPositionAndRotation(homeWorldPos + Random.insideUnitSphere * cur.shakeAmount, lookWorldRot);
+                    if (t >= lungeDur) { phase = Phase.Impact; t = 0f; }   // 끝 자세를 한 프레임 그린 뒤
+                }
+                break;
+
             case Phase.Impact:
-                BeginAfterimage();
+                if (cur.lethal) StartWhiteStatic();   // 즉사: 애니 끝나자마자 하얗게 → 빠르게 빠지며 스태틱 영상
+                else BeginAfterimage();               // 비즉사: 덮친 화면 캡처 → 색 반전 잔상
+                break;
+
+            case Phase.WhiteStatic:   // 즉사 끝: 하얀색이 아주 빠르게 빠지고 그 뒤로 스태틱 (GAME OVER 흐름이 이어받음)
+                {
+                    float k = Mathf.Clamp01(t / Mathf.Max(0.01f, cur.whiteFade));
+                    whiteImg.color = new Color(1f, 1f, 1f, 1f - k);
+                    whiteImg.enabled = k < 1f;
+                    UpdateStatic(dt);
+                }
                 break;
 
             case Phase.AfterHold:   // 반전된 화면 그대로
@@ -241,18 +396,18 @@ public class JumpscareDirector : MonoBehaviour
                     if (t >= cur.afterFade) Finish();
                 }
                 break;
-
-            case Phase.Frozen:
-                ShowAfter(1f);   // 즉사 — 멈춘 채 (GAME OVER 흐름이 이어받음)
-                break;
         }
     }
 
     // ③ 덮친 순간 화면을 복사해서 덮어둠 → 귀신은 치움 (원작 팬텀 잔상)
     void BeginAfterimage()
     {
-        cam.transform.localPosition = camHomePos;
-        cam.transform.localRotation = camHomeRot;
+        if (inPlace || popUp) cam.transform.SetPositionAndRotation(homeWorldPos, lookWorldRot);
+        else
+        {
+            cam.transform.localPosition = camHomePos;
+            cam.transform.localRotation = camHomeRot;
+        }
         BuildAfterUI();
         var src = cam.targetTexture;
         if (src != null)
@@ -267,10 +422,10 @@ public class JumpscareDirector : MonoBehaviour
         }
         cam.fieldOfView = baseFov;   // 캡처했으니 시야각 원래대로 (반전 잔상이 가려줌)
         cur.Hide();
-        phase = cur.lethal ? Phase.Frozen : Phase.AfterHold;
+        phase = Phase.AfterHold;
         t = 0f;
         ShowAfter(1f);
-        if (!cur.lethal) FireTransition();   // 반전되는 순간 = 하드컷 = 화면 전환
+        FireTransition();   // 반전되는 순간 = 하드컷 = 화면 전환
     }
 
     // 잔상 보이기 (alpha 0~1) — 색 반전은 셰이더가
@@ -282,10 +437,93 @@ public class JumpscareDirector : MonoBehaviour
         if (!on) return;
         if (flashMat != null)
         {
-            flashMat.SetFloat("_Invert", cur != null ? cur.invertAmount : 1f);
+            flashMat.SetFloat("_Invert", cur != null ? cur.invertAmount : 1f);   // 비즉사 잔상 = 색 반전
             flashMat.SetFloat("_Flash", 0f);
         }
         afterImg.color = new Color(1f, 1f, 1f, alpha);
+    }
+
+    // 즉사 끝 (12-05 유저 — 원작처럼): 애니가 끝나자마자 화면이 하얘지고 → 아주 빠르게 빠지며 → 그 뒤로 스태틱 영상
+    //   애니는 다시 재생하지 않음(마지막 자세 그대로 하얀색·스태틱 뒤로 가려짐)
+    void StartWhiteStatic()
+    {
+        BuildAfterUI();
+        cam.fieldOfView = baseFov;
+        afterImg.enabled = false;
+        afterCanvas.enabled = true;
+        staticImg.enabled = true;
+        whiteImg.enabled = true;
+        whiteImg.color = Color.white;
+        usingVideo = cur.staticVideo != null && video != null && video.clip == cur.staticVideo;
+        videoDone = false;
+        videoShown = false;
+        if (usingVideo) { video.time = 0; video.Play(); }   // 처음부터 한 번
+        staticImg.texture = staticTex;   // 영상 첫 장면이 나올 때까지는 코드 스태틱
+        staticTimer = 0f;
+        phase = Phase.WhiteStatic;
+        t = 0f;
+        Debug.Log($"즉사 — 하얗게 → 스태틱{(usingVideo ? $" (영상 {cur.staticVideo.length:F1}초, 끝나면 GAME OVER)" : " (코드 스태틱 — Static Video 비어 있음)")} — {cur.ghostId}");
+    }
+
+    // GAME OVER 화면이 뜰 때 (NightFlow) — 스태틱 영상·소리 멈춤 (영상 재생기는 게임 일시정지와 상관없이 혼자 돌아감)
+    public void StopMedia()
+    {
+        if (video != null && video.isPlaying) video.Stop();
+        if (videoAudio != null) videoAudio.Stop();
+    }
+
+    // 스태틱: 영상이 나오기 시작하면 영상(끝난 뒤엔 마지막 장면 그대로), 아니면 코드로 만든 TV 스태틱 (1/25초마다 새로)
+    void UpdateStatic(float dt)
+    {
+        if (usingVideo && !videoShown && video.isPlaying && video.frame > 0) videoShown = true;
+        if (videoShown)
+        {
+            if (staticImg.texture != videoRT) staticImg.texture = videoRT;
+            return;
+        }
+        staticTimer -= dt;
+        if (staticTimer > 0f) return;
+        staticTimer = 0.04f;
+        for (int y = 0; y < StaticH; y++)
+        {
+            int band = Random.Range(-45, 45);          // 줄마다 밝기를 살짝 다르게 (가로 줄무늬)
+            for (int x = 0; x < StaticW; x++)
+            {
+                byte v = (byte)Mathf.Clamp(Random.Range(0, 256) + band, 0, 255);
+                staticBuf[y * StaticW + x] = new Color32(v, v, v, 255);
+            }
+        }
+        staticTex.SetPixels32(staticBuf);
+        staticTex.Apply(false);
+    }
+
+    // 스태틱 영상 미리 준비 (점프스케어 시작할 때 — 끝나는 순간 바로 나오게)
+    void PrepareVideo(UnityEngine.Video.VideoClip clip)
+    {
+        if (video == null)
+        {
+            video = gameObject.AddComponent<UnityEngine.Video.VideoPlayer>();
+            video.playOnAwake = false;
+            video.isLooping = false;                     // 한 번만 — 끝나면 GAME OVER (12-05 유저)
+            video.renderMode = UnityEngine.Video.VideoRenderMode.RenderTexture;
+            video.loopPointReached += _ => videoDone = true;
+            videoAudio = gameObject.AddComponent<AudioSource>();
+            videoAudio.playOnAwake = false;
+        }
+        if (video.clip != clip)
+        {
+            video.Stop();
+            video.clip = clip;
+            if (videoRT != null) { videoRT.Release(); Destroy(videoRT); }
+            videoRT = new RenderTexture(Mathf.Max(16, (int)clip.width), Mathf.Max(16, (int)clip.height), 0) { name = "JumpscareStaticVideo (자동)" };
+            video.targetTexture = videoRT;
+            // 영상 소리 → AudioSource (클립을 넣은 뒤에 연결해야 확실히 걸림)
+            video.audioOutputMode = UnityEngine.Video.VideoAudioOutputMode.AudioSource;
+            video.controlledAudioTrackCount = 1;
+            video.EnableAudioTrack(0, clip.audioTrackCount > 0);
+            video.SetTargetAudioSource(0, videoAudio);
+        }
+        video.Prepare();
     }
 
     // 덮친 순간 = 강제 화면 전환 (환기 흐려짐과 같은 신호) — 현승 armed·연호 빼꼼 등이 반응해서 이어서 덮침
@@ -301,7 +539,9 @@ public class JumpscareDirector : MonoBehaviour
     {
         if (cam != null && baseFov > 1f) cam.fieldOfView = baseFov;   // 혹시 몰라 한 번 더
         if (afterCanvas != null) afterCanvas.enabled = false;
-        if (view != null)
+        if (staticImg != null) staticImg.enabled = false;
+        if (whiteImg != null) whiteImg.enabled = false;
+        if (view != null && !inPlace)   // 전기실 모드면 관리실 시야 구역은 안 건드림
         {
             view.currentZone = cur.stayZone >= 0 ? Mathf.Clamp(cur.stayZone, 0, view.zoneAngles.Length - 1) : NearestZone(player.eulerAngles.y);
             view.SuppressEdgeUntilRelease();   // 마우스가 가장자리에 있어도 바로 옆 구역으로 안 넘어가게
@@ -310,7 +550,9 @@ public class JumpscareDirector : MonoBehaviour
         Debug.Log($"점프스케어 끝 — {cur.ghostId} (시야 구역 {(view != null ? view.currentZone : -1)}, 가장 긴 프레임 {worstFrame:F2}초{(worstFrame > 0.1f ? " ← 렉 있었음" : "")})");
         cur = null;
         phase = Phase.Idle;
-        if (queued != null) { var q = queued; queued = null; Play(q); }
+        inPlace = false;
+        popUp = false;
+        if (queued != null) { var q = queued; var qh = queuedHome; queued = null; queuedHome = null; Play(q, qh); }
     }
 
     int NearestZone(float yaw)
@@ -335,6 +577,15 @@ public class JumpscareDirector : MonoBehaviour
         var sh = Resources.Load<Shader>("Effects/JumpscareFlash");
         if (sh != null && sh.isSupported) { flashMat = new Material(sh) { name = "JumpscareFlash (자동)" }; afterImg.material = flashMat; }
         else Debug.LogWarning("점프스케어: Resources/Effects/JumpscareFlash 셰이더를 못 씀 — 색 반전 없이 그대로");
+
+        // 즉사 끝: 스태틱(영상 또는 코드 스태틱 — 화면 가득) + 그 위 하얀 화면(빠르게 빠짐)
+        staticImg = NewRaw(afterCanvas.transform, "Static");
+        staticTex = new Texture2D(StaticW, StaticH, TextureFormat.RGBA32, false) { filterMode = FilterMode.Point, wrapMode = TextureWrapMode.Repeat, name = "JumpscareStatic (자동)" };
+        staticBuf = new Color32[StaticW * StaticH];
+        staticImg.texture = staticTex;
+        staticImg.enabled = false;
+        whiteImg = NewRaw(afterCanvas.transform, "White");   // 텍스처 없는 RawImage = 그냥 하얀 면
+        whiteImg.enabled = false;
         afterCanvas.enabled = false;
     }
 

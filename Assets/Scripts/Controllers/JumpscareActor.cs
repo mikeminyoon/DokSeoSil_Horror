@@ -16,6 +16,26 @@ public class JumpscareActor : MonoBehaviour
     [Header("누구 (귀신 스크립트가 이 이름으로 찾음)")]
     public string ghostId = "Hyunwoo";
 
+    public enum Style { Lunge, PopUp }
+    [Header("방식 (12-04)")]
+    [Tooltip("Lunge = 날아오기 (현우·준영 — 고개 휙 → 날아와 덮침)\n" +
+             "PopUp = 프레디 1식 갑툭튀 (윤석 — 화면이 확 내려진 뒤 정해진 시점에서, 씬에 놓은 자리에 툭 나타나 애니메이션)")]
+    public Style style = Style.Lunge;
+
+    [Header("갑툭튀 (Style = PopUp일 때만)")]
+    [Tooltip("갑툭튀 때 카메라 자리·방향 (빈 오브젝트 — 이 정해진 각도로 봄)\n비우면 전기실은 방 자리(Room View) 정면, 관리실은 의자 자리")]
+    public Transform popView;
+    [Tooltip("화면이 확 내려지는 시간(초) — 보던 데서 Pop View로")]
+    public float dropTime = 0.12f;
+    [Tooltip("내려진 뒤 나타나기까지(초) — 적막 한 박자")]
+    public float popDelay = 0.15f;
+    [Tooltip("갑툭튀(발작)가 이어지는 시간(초) — 0 = 애니메이션 한 번\n" +
+             "애니보다 길게 주면 애니가 제 속도로 반복됨 (늘려서 느려지지 않음 — 발작이 굼떠지지 않게)")]
+    public float popHoldTime = 0f;
+
+    // 갑툭튀가 이어지는 시간 (Pop Hold Time 또는 애니 한 번)
+    public float PopDuration => popHoldTime > 0.01f ? popHoldTime : LungeDuration;
+
     [Header("모델 (비우면 애니메이터가 있는 자식)")]
     public Transform model;
 
@@ -43,9 +63,26 @@ public class JumpscareActor : MonoBehaviour
 
     [Header("③ 날아옴")]
     public bool codeLunge = true;           // 코드가 얼굴을 카메라 쪽 일직선으로 날아오게 함
-    [Tooltip("켜면 날아오는 시간 = 애니메이션 길이 (애니를 늘리면 같이 늘어남)")]
+    [Tooltip("켜면 날아오는 시간 = 애니메이션 길이(아래 구간을 정했으면 그 구간 길이)\n끄면 Lunge Time — 애니는 그 시간에 맞춰 빠르게/느리게 끝까지 재생")]
     public bool matchClipLength = true;
     public float lungeTime = 0.6f;          // 애니메이션이 없거나 Match Clip Length를 끄면 이 값
+
+    [Header("③-2 점프로 덮치기 (12-04 — 준영: 솟았다가 떨어지며 덮침)")]
+    [Tooltip("날아오는 길에 위로 솟는 높이 (m) — 0 = 일직선 (현우)\n솟았다가 떨어지면서 끝엔 얼굴이 정확히 카메라 앞")]
+    public float jumpHeight = 0f;
+    [Range(0.1f, 0.9f), Tooltip("가장 높이 뜨는 순간 (날아오는 시간 중 0~1) — 0.4 = 앞쪽에서 솟고, 떨어지면서 덮침")]
+    public float jumpPeak = 0.4f;
+    [Range(1f, 3f), Tooltip("앞으로 다가오는 속도 느낌 — 1 = 고르게 / 2 = 처음엔 천천히, 끝에 확 (기본, 현우)\n점프면 1~1.5가 자연스러움")]
+    public float lungeEase = 2f;
+
+    [Header("③-1 받아 온 애니메이션 (믹사모 등) — 12-04")]
+    [Tooltip("켬 = 애니 속 앞으로 가는 이동(엉덩이 뼈 수평 이동)을 빼고 제자리에서 자세만 — 날아오기는 코드가 일직선으로 (현우와 같은 느낌)\n" +
+             "끔 = 애니 이동 그대로 + 남은 거리만 코드가 채움 (마지막 얼굴 위치는 어느 쪽이든 카메라 앞)")]
+    public bool removeAnimMove = false;
+    [Tooltip("애니에서 쓸 구간 시작(초) — 0 = 처음부터")]
+    public float animStart = 0f;
+    [Tooltip("애니에서 쓸 구간 끝(초) — 0 = 끝까지. 덮친 뒤 동작이 더 있거나 길면 덮치는 순간까지만")]
+    public float animEnd = 0f;
     public float endDistance = 0.45f;       // 마지막에 얼굴과 카메라 사이 거리(m)
     [Tooltip("마지막에 얼굴 높이 (m) — 0 = 화면 정가운데 / - = 아래로 / + = 위로\n" +
              "얼굴 기준점 = Look Target(비우면 Head 뼈 — 뼈 뿌리가 목 위쪽이라 눈은 그보다 위에 보임)")]
@@ -68,8 +105,14 @@ public class JumpscareActor : MonoBehaviour
     [Header("끝난 뒤 시야 구역 (-1 = 덮친 쪽 자동)")]
     public int stayZone = -1;
 
-    [Header("즉사 (끝나도 잔상이 안 사라짐 — GAME OVER로)")]
+    [Header("즉사 (12-05 유저 — 원작처럼: 애니 끝나자마자 하얗게 → 아주 빠르게 빠지며 → 그 뒤로 스태틱 영상 → GAME OVER)")]
     public bool lethal = false;
+    [Tooltip("즉사: 하얀 화면이 빠지는 시간(초) — 아주 빠르게")]
+    public float whiteFade = 0.18f;
+    [Tooltip("즉사: 스태틱 영상 (mp4 등을 Unity에 넣고 여기에) — 한 번 재생하고 끝나면 GAME OVER\n비우면 코드로 만든 TV 스태틱")]
+    public UnityEngine.Video.VideoClip staticVideo;
+    [Tooltip("즉사: 코드 스태틱이 나오는 시간(초) — Static Video가 비어 있을 때만. 영상이 있으면 영상이 끝날 때까지")]
+    public float lethalStatic = 0.9f;
 
     const float TooCloseToCamera = 0.6f;    // Look Target이 카메라에서 이보다 가까우면 얼굴이 아니라고 보고 무시
 
@@ -81,6 +124,8 @@ public class JumpscareActor : MonoBehaviour
     private int stateHash;
     private GameObject[] parts;
     private bool warnedLook = false;
+    private Transform hips;                 // 엉덩이 뼈 (Remove Anim Move용)
+    private Vector3 hipsStart;              // 첫 프레임 엉덩이 자리 (모델 기준)
 
     Transform Body => model != null ? model : transform;
 
@@ -96,7 +141,16 @@ public class JumpscareActor : MonoBehaviour
             clip = anim.runtimeAnimatorController.animationClips[0];
         head = FindHead(model != null ? model : transform);
         if (head == null) Debug.LogWarning($"JumpscareActor({ghostId}): Head 뼈를 못 찾음 — Look Target에 얼굴 위치를 넣어줘");
+        hips = FindBone(model != null ? model : transform, "hips");
+        if (removeAnimMove && hips == null) Debug.LogWarning($"JumpscareActor({ghostId}): Hips 뼈를 못 찾음 — Remove Anim Move가 안 됨");
         Hide();
+    }
+
+    static Transform FindBone(Transform root, string endsWith)
+    {
+        foreach (var t in root.GetComponentsInChildren<Transform>(true))
+            if (t.name.ToLowerInvariant().EndsWith(endsWith)) return t;
+        return null;
     }
 
     static Transform FindHead(Transform root)
@@ -141,8 +195,22 @@ public class JumpscareActor : MonoBehaviour
         }
     }
 
-    // 날아오는 시간 (애니메이션 길이에 맞추거나 Lunge Time)
-    public float LungeDuration => (matchClipLength && clip != null && clip.length > 0.01f) ? clip.length : lungeTime;
+    // 애니에서 쓸 구간 (초) — Anim Start ~ Anim End (0 = 끝까지)
+    float SegStart => clip != null ? Mathf.Clamp(animStart, 0f, clip.length) : 0f;
+    float SegEnd => clip != null ? (animEnd > 0.0001f ? Mathf.Clamp(animEnd, SegStart, clip.length) : clip.length) : 0f;
+    float SegLength => SegEnd - SegStart;
+
+    // 점프 높이 (날아오는 진행 k = 0~1) — 처음·끝 0, jumpPeak에서 jumpHeight (양쪽 다 꼭대기에서 부드럽게)
+    public float JumpOffset(float k)
+    {
+        if (jumpHeight <= 0f) return 0f;
+        float p = Mathf.Clamp(jumpPeak, 0.05f, 0.95f);
+        float u = k < p ? (p - k) / p : (k - p) / (1f - p);
+        return jumpHeight * (1f - u * u);
+    }
+
+    // 날아오는 시간 (애니메이션 구간 길이에 맞추거나 Lunge Time)
+    public float LungeDuration => (matchClipLength && clip != null && SegLength > 0.01f) ? SegLength : lungeTime;
 
     // ① 보이기 — 애니메이션 첫 프레임에 멈춘 채 서 있음
     public void ShowFrozen()
@@ -156,16 +224,56 @@ public class JumpscareActor : MonoBehaviour
             stateHash = anim.GetCurrentAnimatorStateInfo(0).fullPathHash;
             var info = anim.GetCurrentAnimatorClipInfo(0);
             if (info.Length > 0 && info[0].clip != null) clip = info[0].clip;
+            if (clip != null) SampleAnim(0f);                                        // 구간 첫 자세
+            if (hips != null) hipsStart = Body.InverseTransformPoint(hips.position);   // 그때 엉덩이 자리 (모델 기준)
         }
     }
 
-    // 애니메이션을 정확히 이 시각의 자세로 (초) — 끝을 넘으면 마지막 자세 (Loop Time 켜져 있어도 처음으로 안 돌아감)
+    // 날아오는 동안의 시각(0 ~ 날아오는 시간) → 그 순간 애니메이션 자세
+    //   애니 구간(Anim Start~End)을 날아오는 시간에 맞춰 처음부터 끝까지 재생 — 끝을 넘으면 마지막 자세 (Loop Time 무관)
     public void SetAnimTime(float time)
     {
         if (anim == null || !anim.isActiveAndEnabled || clip == null) return;
-        float n = Mathf.Clamp(time / Mathf.Max(0.0001f, clip.length), 0f, 0.9999f);
+        SampleAnim(time);
+        if (removeAnimMove && hips != null)
+        {
+            // 엉덩이 뼈 수평 이동만 첫 프레임 자리로 되돌림 (높이·자세는 그대로) — 모델 기준이라 모델을 돌려 놔도 됨
+            Vector3 p = Body.InverseTransformPoint(hips.position);
+            hips.position = Body.TransformPoint(new Vector3(hipsStart.x, p.y, hipsStart.z));
+        }
+    }
+
+    // 그 시각의 애니메이션 자세로 (이동 빼기 전 원래 자세)
+    void SampleAnim(float time)
+    {
+        float k = Mathf.Clamp01(time / Mathf.Max(0.0001f, LungeDuration));
+        SampleClipTime(SegStart + k * SegLength);
+    }
+
+    void SampleClipTime(float clipTime)
+    {
+        float n = Mathf.Clamp(clipTime / Mathf.Max(0.0001f, clip.length), 0f, 0.9999f);
         anim.Play(stateHash, 0, n);
         anim.Update(0f);
+    }
+
+    // 갑툭튀(발작) 동안 — Pop Hold Time이 있으면 애니를 제 속도로 반복, 없으면 한 번 (SetAnimTime과 같음)
+    public void SetPopTime(float time)
+    {
+        if (popHoldTime <= 0.01f) { SetAnimTime(time); return; }
+        SetLoopTime(time);
+    }
+
+    // 애니를 제 속도로 계속 반복 (즉사 노이즈가 덮는 동안 발작이 끊기지 않게)
+    public void SetLoopTime(float time)
+    {
+        if (anim == null || !anim.isActiveAndEnabled || clip == null) return;
+        SampleClipTime(SegStart + Mathf.Repeat(time, Mathf.Max(0.0001f, SegLength)));
+        if (removeAnimMove && hips != null)
+        {
+            Vector3 p = Body.InverseTransformPoint(hips.position);
+            hips.position = Body.TransformPoint(new Vector3(hipsStart.x, p.y, hipsStart.z));
+        }
     }
 
     public void Hide()
@@ -179,6 +287,9 @@ public class JumpscareActor : MonoBehaviour
     void TestPlay()
     {
         if (!Application.isPlaying) { Debug.Log("플레이 중에 눌러야 함"); return; }
+        // 전기실 귀신(윤석)이면 전기실 즉사로 (관리실 기준으로 돌리면 카메라가 관리실로 끌려가고, 즉사라 화면이 안 풀림)
+        var br = FindAnyObjectByType<BreakerRoom>();
+        if (br != null && br.jumpscareActor == this) { br.TestKill(); return; }
         JumpscareDirector.GetOrCreate().Play(this);
     }
 }

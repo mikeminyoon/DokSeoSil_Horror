@@ -33,6 +33,10 @@ public class WiringFailure : MonoBehaviour
     [Tooltip("이 시 전까지 (3이면 3:00~3:59)")]
     public int forcedHourEnd = 4;
 
+    [Header("패널 보던 중 정전 (12-05 유저)")]
+    [Tooltip("리셋 패널을 보던 중 정전 — 패널 화면이 꺼진 채 이만큼(초) 보고 있다가 Exit처럼 물러남. 0 = 바로")]
+    public float panelCloseDelay = 0.4f;
+
     [Header("상태 (확인용)")]
     public bool isActive = false;          // 배선 고장 중
     public bool happenedTonight = false;   // 오늘 밤 이미 났음 (밤당 1회)
@@ -132,11 +136,11 @@ public class WiringFailure : MonoBehaviour
             cctv.inputLocked = !on;
         }
 
-        // 리셋 패널: 리셋 중이어도 닫고, 못 열게
+        // 리셋 패널: 리셋 중이어도 닫고, 못 열게 — 화면은 바로 꺼지고, 잠깐 꺼진 패널을 보다가 Exit처럼 물러남 (12-05)
         var panel = FindAnyObjectByType<PanelController>();
         if (panel != null)
         {
-            if (!on) panel.ForceCloseIgnoringReset();
+            if (!on) panel.PowerCutClose(panelCloseDelay);
             panel.inputLocked = !on;
         }
 

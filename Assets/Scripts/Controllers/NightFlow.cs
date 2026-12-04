@@ -21,7 +21,9 @@ public class NightFlow : MonoBehaviour
     public float clearHoldTime = 5.5f;  // 화면 전체 시간 (그 뒤 다음 밤)
 
     [Header("③ 게임오버")]
-    public float gameOverDelay = 2f;    // 점프스케어를 보여주는 시간
+    public float gameOverDelay = 2f;    // 점프스케어를 보여주는 최소 시간 (3D 즉사 점프스케어면 끝까지 나올 때까지 더 기다림)
+    [Tooltip("3D 점프스케어를 기다려도 이 시간(초)이 지나면 무조건 GAME OVER (안전장치)")]
+    public float gameOverMaxWait = 8f;
     public float gameOverTime = 4f;     // GAME OVER 화면 시간 (그 뒤 타이틀)
 
     [Header("④ 엔딩 (5일차 생존) — 임시")]
@@ -93,7 +95,14 @@ public class NightFlow : MonoBehaviour
                 break;
 
             case Phase.GameOverWait:
-                if (t >= gameOverDelay) ShowGameOver();
+                {
+                    // 3D 즉사 점프스케어가 끝까지(덮침 → 멈춤 → 지직) 나온 뒤에 GAME OVER (12-04 — 예전엔 2초 고정이라 애니가 길면 잘림)
+                    //   즉사 스태틱 영상이 있으면 영상이 끝날 때까지 (안전장치 시간이 지나도 영상은 끝까지 — 12-05)
+                    var jd = JumpscareDirector.Instance;
+                    bool jumpscareDone = jd == null || jd.ReadyForGameOver;
+                    bool videoPlaying = jd != null && jd.PlayingLethalVideo;
+                    if ((t >= gameOverDelay && jumpscareDone) || (t >= gameOverMaxWait && !videoPlaying)) ShowGameOver();
+                }
                 break;
 
             case Phase.GameOverScreen:
@@ -155,6 +164,7 @@ public class NightFlow : MonoBehaviour
     {
         Time.timeScale = 0f;
         StopGameSounds();
+        if (JumpscareDirector.Instance != null) JumpscareDirector.Instance.StopMedia();   // 즉사 스태틱 영상·소리 멈춤 (12-05)
         var c = MenuUI.CreateCanvas("GameOver", 200);
         MenuUI.FullImage(c.transform, Color.black);
         MenuUI.Label(c.transform, "GAME OVER", 110, Vector2.zero, font);

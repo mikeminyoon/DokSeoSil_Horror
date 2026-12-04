@@ -37,6 +37,7 @@ public class PanelController : MonoBehaviour
 
     private bool returning = false;
     private bool resetAllActive = false;    // 전체 리셋 버튼으로 시작한 리셋이 진행 중
+    private float powerCutCloseTimer = -1f; // 정전: 꺼진 패널을 잠깐 보고 있다가 Exit처럼 물러남 (-1 = 없음)
 
     // 전체 리셋 진행 중인가 (ResetPanelMenu가 "reboot all" 옆에만 rebooting 띄울 때 씀)
     public bool IsResettingAll => resetAllActive;
@@ -76,6 +77,13 @@ public class PanelController : MonoBehaviour
     {
         // 전체 리셋: 세 시스템 리셋이 다 끝나면 표시 해제
         if (resetAllActive && !AnySystemResetting()) resetAllActive = false;
+
+        // 정전으로 꺼진 패널 — 잠깐 뒤 Exit와 똑같이 닫힘
+        if (powerCutCloseTimer >= 0f)
+        {
+            powerCutCloseTimer -= Time.deltaTime;
+            if (powerCutCloseTimer < 0f && isPanelOpen) DoClose();
+        }
 
         if (!isPanelOpen && !returning)
         {
@@ -150,8 +158,20 @@ public class PanelController : MonoBehaviour
         if (isPanelOpen) DoClose();
     }
 
+    // 정전(배선 고장)으로 패널 화면이 꺼짐 (12-05 유저 — "뚝 끊기면서 가운데로 돌아옴, Exit 누를 때처럼"):
+    //   화면(버튼)은 바로 꺼지고, delay초 동안 꺼진 패널을 보고 있다가 → Exit와 똑같이 물러나며 정면으로
+    //   (예전엔 조명이 꺼지는 같은 프레임에 바로 물러나서 어두워지는 것과 겹쳐 뚝 끊긴 것처럼 보였음)
+    public void PowerCutClose(float delay)
+    {
+        if (!isPanelOpen) return;
+        SetButtons(false);
+        if (delay <= 0f) { DoClose(); return; }
+        powerCutCloseTimer = delay;
+    }
+
     void DoClose()
     {
+        powerCutCloseTimer = -1f;
         isPanelOpen = false;
         returning = true;
 

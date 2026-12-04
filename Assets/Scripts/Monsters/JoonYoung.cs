@@ -36,7 +36,9 @@ public class JoonYoung : MonoBehaviour
     public CCTVController cctv;
     public ViewController viewController;
     public VentilationSystem vent;
-    public JumpscareOverlay jumpscare;
+    public JumpscareOverlay jumpscare;       // 점프스케어용 준영이 없을 때 빨간 화면
+    [Tooltip("점프스케어용 준영 (JumpscareActor, ghostId JoonYoung) — 비우면 자동으로 찾음. 없으면 예전 빨간 화면 (12-04)")]
+    public JumpscareActor jumpscareActor;
     public int centerZone = 1;
 
     private enum State { Absent, Pending, Hidden, Revealed, Armed, Leaving, Done }
@@ -56,6 +58,9 @@ public class JoonYoung : MonoBehaviour
         if (viewController == null) viewController = FindAnyObjectByType<ViewController>();
         if (vent == null) vent = FindAnyObjectByType<VentilationSystem>();
         if (jumpscare == null) jumpscare = FindAnyObjectByType<JumpscareOverlay>();
+        if (jumpscareActor == null)
+            foreach (var act in FindObjectsByType<JumpscareActor>(FindObjectsInactive.Include))
+                if (act.ghostId == "JoonYoung") { jumpscareActor = act; break; }
 
         renderers = GetComponentsInChildren<Renderer>(true);
         worldBounds = CalcBounds();
@@ -174,10 +179,18 @@ public class JoonYoung : MonoBehaviour
     {
         Debug.Log("★★ 준영 공격! → 환기 오류 (오늘은 퇴장)");
         state = State.Done;
-        if (jumpscare != null) jumpscare.Play();   // 점프스케어 화면이 덮는 동안 숨김
-        SetVisible(false);
+        SetVisible(false);                         // 게임 속 준영은 숨김 — 점프스케어용 준영이 대신 덮침
+        PlayJumpscare();
         if (vent != null) vent.BreakVent("준영");
         // 연호 흉포는 YeonhoAggression이 "환기 오류 중" 상태를 보고 자동으로 켬
+    }
+
+    // 점프스케어 (12-04, 구현노트 §15.39·§15.43): 점프스케어용 준영이 있으면 3D 점프스케어
+    //   (구석으로 고개 휙 → 덮침 → 색 반전 잔상 = 화면 전환 → 연호·현승 연쇄), 없으면 예전 빨간 화면
+    void PlayJumpscare()
+    {
+        if (jumpscareActor != null && JumpscareDirector.GetOrCreate().Play(jumpscareActor)) return;
+        if (jumpscare != null) jumpscare.Play();
     }
 
     // 플레이어 화면에 안 보일 때만 켜고/끔. 성공하면 true.

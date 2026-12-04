@@ -47,6 +47,11 @@ public class BreakerRoom : MonoBehaviour
     public float fullyInPosDist = 0.03f;   // 패널 앞에 "다 도착" 판정 (이때부터 버튼 눌림)
     public float fullyInRotDeg = 1f;
 
+    [Header("점프스케어 (12-04 — 구현노트 §15.43)")]
+    [Tooltip("점프스케어용 윤석 (JumpscareActor, Ghost Id Yunseok) — 비우면 자동으로 찾음. 없으면 예전 보라 화면\n" +
+             "죽는 순간 게임 속 윤석은 숨기고 이 윤석이 씬에 놓은 자리에서 덮침 (어두우니 얼굴 쪽 Point Light를 자식으로)")]
+    public JumpscareActor jumpscareActor;
+
     [Header("방 시선 (경비실처럼 마우스를 따라 살짝)")]
     [Tooltip("마우스를 화면 왼쪽·오른쪽 끝까지 옮기면 Room View 정면에서 이만큼(도) 돎")]
     public float gazeYawRange = 35f;
@@ -302,6 +307,12 @@ public class BreakerRoom : MonoBehaviour
         if (yunseokSounds == null) yunseokSounds = GetComponent<YunseokSounds>();
         if (yunseokSounds == null) yunseokSounds = gameObject.AddComponent<YunseokSounds>();
         jumpscare = FindAnyObjectByType<JumpscareOverlay>();
+        if (jumpscareActor == null)
+            foreach (var act in FindObjectsByType<JumpscareActor>(FindObjectsInactive.Include))
+            {
+                string id = act.ghostId.Trim().ToLowerInvariant();
+                if (id == "yunseok" || id == "yoonsuk" || id == "윤석") { jumpscareActor = act; break; }
+            }
 
         if (n == 0) Debug.LogWarning("전기실: 브레이커 버튼을 못 찾음 — Breakers 칸에 넣거나 이름을 Breaker1, Breaker2...로 (지금은 바로 나갈 수 있음)");
         if (exitButton == null) Debug.LogWarning("전기실: 나가기 버튼을 못 찾음 — Exit Button 칸에 넣어주세요 (못 나감!)");
@@ -547,13 +558,35 @@ public class BreakerRoom : MonoBehaviour
         if (pt != null) yunseok.transform.SetPositionAndRotation(pt.position, pt.rotation);
     }
 
+    // 테스트 (12-04): 전기실 안에서 지금 윤석 즉사 — 점프스케어용 윤석 ⋮ "테스트: 점프스케어 재생"도 여기로 옴
+    [ContextMenu("테스트: 지금 윤석 즉사 (전기실 안에서)")]
+    public void TestKill()
+    {
+        if (!Application.isPlaying || !active || dead)
+        {
+            Debug.Log("윤석 즉사 테스트: 플레이 중 + 전기실 안에서 눌러야 함 (StorageRun ⋮ \"테스트: 지금 정전 내기\" → 뒤돌아 통로로 들어가기)");
+            return;
+        }
+        Kill("테스트");
+    }
+
     void Kill(string reason)
     {
         dead = true;
         Debug.Log($"☠☠☠ 윤석 즉사! ({reason}) 게임오버");
-        if (jumpscare != null) jumpscare.PlayGameOver();
+        SetSpark(false);   // 스파크 끄고 게임 속 윤석 숨김 — 점프스케어용 윤석이 대신 덮침 (12-04 유저)
         if (GameManager.Instance != null) GameManager.Instance.GameOver("윤석");
-        // TODO: 윤석 점프스케어(웃으며 덮침) + 즉사 스팅 (기획서 J2·K5, Phase 8)
+
+        // 3D 점프스케어 (구현노트 §15.43): 전기실 모드 — 패널 앞이었으면 방 자리로 물러나며 윤석 쪽으로 고개 휙 → 덮침
+        //   → 덮친 화면 그대로 멈춤 → TV 지직 → GAME OVER (NightFlow가 지직까지 기다림)
+        if (jumpscareActor != null)
+        {
+            jumpscareActor.lethal = true;   // 윤석은 언제나 즉사 (Lethal 체크를 깜빡해도)
+            Transform home = roomView != null ? roomView : camT;
+            if (JumpscareDirector.GetOrCreate().Play(jumpscareActor, home)) return;
+        }
+        if (jumpscare != null) jumpscare.PlayGameOver();   // 점프스케어용 윤석이 없으면 예전 보라 화면
+        // TODO: 웃음 섞인 즉사 소리 (기획서 J2·K5, Phase 8 — 유저가 소리 넣을 때)
     }
 
     // 원작 DANGER LV: 지금 오르는 정도 (내림 1 / 올림 2 / 수리 중 3), 100이면 빨갛게 깜빡
