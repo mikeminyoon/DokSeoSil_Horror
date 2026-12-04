@@ -48,6 +48,34 @@ public class Hyunsoong : MonoBehaviour
     [Tooltip("밤별 워크패스 총 시간(초) = 응시 대응 시간. [0]은 안 쓰는 칸. 기획서: 1일 김 → 5일 가장 짧음 (밤별 숫자 미정 — 지금은 유저가 정한 8초로 통일)")]
     public float[] walkPathTimeByNight = { 0f, 8f, 8f, 8f, 8f, 8f };
 
+    // 위치별 자세 (12-05 유저 — 지점마다 1프레임짜리 자세 애니를 만들어 둠)
+    //   Node Poses: "이 지점 → 이 자세(애니메이터 상태 이름)". 지점에 도착하는 순간 그 상태로 바뀜 (전환선·파라미터 필요 없음)
+    //   ⋮ "위치별 자세 목록 채우기" = 루트에 쓰이는 지점을 한 번에 넣음 (이름이 맞으면 자세도 짐작해서 채움 — 확인할 것)
+    [System.Serializable]
+    public class NodePose
+    {
+        [Tooltip("현승 이동 지점 (HS_Movepoint 아래)")]
+        public Transform node;
+        [Tooltip("그 자리 자세 = 애니메이터 상태 이름 (예: Sit, Stand1, Bathroom) — 비우면 Default Pose")]
+        public string pose;
+    }
+
+    [Header("위치별 자세 (12-05 — 애니메이터 상태 이름)")]
+    [Tooltip("현승 모델의 Animator (비우면 자동)")]
+    public Animator animator;
+    public NodePose[] nodePoses;
+    [Tooltip("목록에 없거나 자세를 비운 지점의 자세 (상태 이름) — 비우면 그대로 둠")]
+    public string defaultPose = "Stand1";
+    [Tooltip("창문 앞을 지나갈 때(워크패스) 상태 이름 — 예: Walk (믹사모 걷기 애니를 컨트롤러에 넣은 상태). 비우면 그 지점 자세 그대로")]
+    public string walkPose = "";
+    [Tooltip("창문 앞을 지나갈 때 걷는 방향(창문 시작 → 끝)을 보게 — 끄면 창문 시작 지점이 보는 방향 그대로\n" +
+             "(12-05: 시작 지점이 반대를 보고 있어서 뒤로 걷는 모양이었음)")]
+    public bool faceWalkDirection = true;
+    [Tooltip("걷는 동안 몸을 이만큼(도) 더 돌림 — 걷기 애니(Injured Walk)의 엉덩이가 원래 오른쪽으로 약 32° 돌아가 있어서\n" +
+             "몸이 대각선으로 걷는 것처럼 보였음(12-05). 음수 = 왼쪽으로. 미리보기(⋮ 자세 미리보기)로 창문 시작 지점에서 확인하며 조절")]
+    public float walkYawOffset = -32f;
+    private readonly System.Collections.Generic.HashSet<string> warnedPoses = new System.Collections.Generic.HashSet<string>();
+
     [Header("1일차 확정 출현 (기획서 §7 — 모든 플레이어가 응시를 한 번은 배움)")]
     public int guaranteeNight = 1;     // 이 밤엔
     public int guaranteeHour = 3;      // 이 시까지 창문에 한 번도 안 왔으면 → 창문으로 바로 보냄
@@ -166,6 +194,7 @@ public class Hyunsoong : MonoBehaviour
         reveal = GetComponent<VentLightReveal>();
         if (reveal == null) reveal = gameObject.AddComponent<VentLightReveal>();
         reveal.shutter = shutter;
+        if (animator == null) animator = GetComponentInChildren<Animator>();
 
         SelectRoute();   // 루트 선택
         if (nodes.Length > 0) MoveToNode(0);
@@ -328,6 +357,7 @@ public class Hyunsoong : MonoBehaviour
         currentNode = index;
         transform.position = nodes[index].position;
         transform.rotation = nodes[index].rotation;
+        ApplyNodePose(nodes[index]);   // 그 지점 자세로 (12-05)
 
         bool atRoomVent = OnVentRoute && index == VentNode;
         if (reveal != null) reveal.inRoomVent = atRoomVent;   // 관리실 환풍구에선 불빛에만 보임
@@ -510,6 +540,196 @@ public class Hyunsoong : MonoBehaviour
         walkTimer = 0f;
         gazeGauge = 0f;
         walkedTonight = true;
+        if (!string.IsNullOrEmpty(walkPose)) PlayPose(walkPose);   // 창문 앞을 걸어서 지나감 (12-05)
+        if (faceWalkDirection && windowStart != null && windowEnd != null)
+            transform.rotation = WalkRotation(transform.rotation);
+    }
+
+    // 걷는 방향(창문 시작 → 끝)을 보는 회전 + 걷기 애니 엉덩이 틀어짐 보정 (미리보기도 같이 씀)
+    Quaternion WalkRotation(Quaternion fallback)
+    {
+        Vector3 dir = windowEnd.position - windowStart.position;
+        dir.y = 0f;
+        if (dir.sqrMagnitude < 1e-4f) return fallback;
+        return Quaternion.LookRotation(dir.normalized, Vector3.up) * Quaternion.Euler(0f, walkYawOffset, 0f);
+    }
+
+    // --- 위치별 자세 (12-05) ---
+    // 지점에 맞는 자세 (목록에 없거나 비었으면 Default Pose)
+    void ApplyNodePose(Transform node)
+    {
+        string pose = defaultPose;
+        if (nodePoses != null)
+            foreach (var np in nodePoses)
+                if (np != null && np.node == node) { if (!string.IsNullOrEmpty(np.pose)) pose = np.pose; break; }
+        PlayPose(pose);
+    }
+
+    // 애니메이터 상태로 바로 (1프레임짜리 자세면 그 자세로 딱) — 이름이 틀리면 한 번만 경고
+    void PlayPose(string pose)
+    {
+        if (animator == null || string.IsNullOrEmpty(pose)) return;
+        int hash = Animator.StringToHash(pose);
+        if (!animator.HasState(0, hash))
+        {
+            if (warnedPoses.Add(pose))
+                Debug.LogWarning($"현승 자세: 애니메이터에 '{pose}' 상태가 없음 — Node Poses / Default Pose / Walk Pose의 이름을 컨트롤러 상태 이름과 똑같이 (대소문자도)");
+            return;
+        }
+        animator.Play(hash, 0, 0f);
+    }
+
+    // ⋮ 위치별 자세 목록 채우기 — 루트에 쓰이는 지점 전부 (이미 적어 둔 자세는 그대로, 새 지점은 이름으로 짐작)
+    [ContextMenu("위치별 자세 목록 채우기")]
+    void FillNodePoses()
+    {
+        var list = new System.Collections.Generic.List<NodePose>();
+        var seen = new System.Collections.Generic.HashSet<Transform>();
+        var old = new System.Collections.Generic.Dictionary<Transform, string>();
+        if (nodePoses != null) foreach (var np in nodePoses) if (np != null && np.node != null) old[np.node] = np.pose;
+
+        void Add(Transform n)
+        {
+            if (n == null || !seen.Add(n)) return;
+            string pose = old.TryGetValue(n, out var p) ? p : GuessPose(n.name);
+            list.Add(new NodePose { node = n, pose = pose });
+        }
+        foreach (var route in new[] { routeR1, routeR2, routeR3, routeR4, routeR1p })
+            if (route != null) foreach (var n in route) Add(n);
+        Add(lobbyNode); Add(storageNode); Add(windowStart);
+
+#if UNITY_EDITOR
+        UnityEditor.Undo.RecordObject(this, "현승 위치별 자세 목록");
+#endif
+        nodePoses = list.ToArray();
+#if UNITY_EDITOR
+        UnityEditor.EditorUtility.SetDirty(this);
+#endif
+        var lines = new System.Collections.Generic.List<string>();
+        foreach (var np in nodePoses) lines.Add($"{np.node.name} → {(string.IsNullOrEmpty(np.pose) ? $"(기본 {defaultPose})" : np.pose)}");
+        Debug.Log("현승 위치별 자세 목록 (이름으로 짐작한 건 확인해 줘, 씬 저장 잊지 말기):\n" + string.Join("\n", lines));
+    }
+
+#if UNITY_EDITOR
+    // === 자세 미리보기 (편집 모드, 12-05 — 지점마다 높이 맞추기) ===
+    //   현승을 지점에 그 자세로 세워 봄 → 모델을 위아래로 옮겨 바닥·의자에 맞춤 → "지금 자리를 이 지점에 저장"
+    //   (지점들이 예전 임시 캡슐 기준 높이라 리깅 모델이 떠 있거나 묻힘 — 복도 바닥은 프리팹 안이라 숫자로 못 맞춤)
+    //   창문 시작·끝은 걷기 자세로. HS_Movepoint 밖 지점(현우와 같이 쓰는 관리실 환풍구 등)은 저장 안 함
+    [Header("자세 미리보기 (편집 모드) — 확인용")]
+    public int previewIndex = -1;
+    private bool previewing = false;
+    private Vector3 previewHomePos;
+    private Quaternion previewHomeRot;
+    private System.Collections.Generic.List<(Transform t, Vector3 p, Quaternion r, Vector3 s)> previewBones;
+
+    System.Collections.Generic.List<Transform> PreviewNodes()
+    {
+        var list = new System.Collections.Generic.List<Transform>();
+        void Add(Transform n) { if (n != null && !list.Contains(n) && !n.name.ToLowerInvariant().Contains("void")) list.Add(n); }
+        foreach (var route in new[] { routeR1, routeR2, routeR3, routeR4, routeR1p })
+            if (route != null) foreach (var n in route) Add(n);
+        Add(lobbyNode); Add(storageNode); Add(windowStart); Add(windowEnd);
+        return list;
+    }
+
+    string PoseFor(Transform node)
+    {
+        if ((node == windowStart || node == windowEnd) && !string.IsNullOrEmpty(walkPose)) return walkPose;
+        string pose = defaultPose;
+        if (nodePoses != null)
+            foreach (var np in nodePoses)
+                if (np != null && np.node == node) { if (!string.IsNullOrEmpty(np.pose)) pose = np.pose; break; }
+        return pose;
+    }
+
+    // 애니메이터 컨트롤러에서 상태 이름으로 클립 찾아 첫 프레임 자세로
+    bool SamplePose(string pose)
+    {
+        var anim = animator != null ? animator : GetComponentInChildren<Animator>();
+        var ctrl = anim != null ? anim.runtimeAnimatorController as UnityEditor.Animations.AnimatorController : null;
+        if (ctrl == null || string.IsNullOrEmpty(pose)) return false;
+        foreach (var st in ctrl.layers[0].stateMachine.states)
+            if (st.state.name == pose && st.state.motion is AnimationClip clip) { clip.SampleAnimation(anim.gameObject, 0f); return true; }
+        return false;
+    }
+
+    [ContextMenu("자세 미리보기: 다음 지점")]
+    void PreviewNext()
+    {
+        if (Application.isPlaying) { Debug.Log("현승 미리보기: 플레이 중이 아닐 때만"); return; }
+        var list = PreviewNodes();
+        if (list.Count == 0) { Debug.LogWarning("현승 미리보기: 지점이 없음 (루트를 먼저 채울 것)"); return; }
+        if (!previewing)
+        {
+            previewing = true;
+            previewHomePos = transform.position;
+            previewHomeRot = transform.rotation;
+            previewBones = new System.Collections.Generic.List<(Transform, Vector3, Quaternion, Vector3)>();
+            foreach (var b in GetComponentsInChildren<Transform>(true)) previewBones.Add((b, b.localPosition, b.localRotation, b.localScale));
+            previewIndex = -1;
+        }
+        previewIndex = (previewIndex + 1) % list.Count;
+        var node = list[previewIndex];
+        UnityEditor.Undo.RecordObject(transform, "현승 자세 미리보기");
+        Quaternion rot = node.rotation;
+        if ((node == windowStart || node == windowEnd) && faceWalkDirection && windowStart != null && windowEnd != null)
+            rot = WalkRotation(rot);
+        transform.SetPositionAndRotation(node.position, rot);
+        string pose = PoseFor(node);
+        bool ok = SamplePose(pose);
+        UnityEditor.Selection.activeGameObject = gameObject;
+        UnityEditor.SceneView.lastActiveSceneView?.Frame(new Bounds(node.position + Vector3.up, Vector3.one * 3f), false);
+        Debug.Log($"현승 미리보기 {previewIndex + 1}/{list.Count}: {node.name} — 자세 {pose}{(ok ? "" : " (상태를 못 찾음)")}\n" +
+                  "→ 현승(이 오브젝트)을 위아래로 옮겨 발이 바닥에(앉는 자세는 엉덩이가 의자에) 닿게 → ⋮ \"자세 미리보기: 지금 자리를 이 지점에 저장\"");
+    }
+
+    [ContextMenu("자세 미리보기: 지금 자리를 이 지점에 저장")]
+    void PreviewSave()
+    {
+        if (!previewing || previewIndex < 0) { Debug.Log("현승 미리보기: 먼저 \"다음 지점\"으로 세워 볼 것"); return; }
+        var list = PreviewNodes();
+        if (previewIndex >= list.Count) return;
+        var node = list[previewIndex];
+        Transform hsParent = (routeR1 != null && routeR1.Length > 0 && routeR1[0] != null) ? routeR1[0].parent : null;
+        if (hsParent != null && node.parent != hsParent)
+        {
+            Debug.LogWarning($"현승 미리보기: {node.name}은 HS_Movepoint 밖 지점(다른 귀신과 같이 씀)이라 저장 안 함 — 필요하면 직접 옮길 것");
+            return;
+        }
+        UnityEditor.Undo.RecordObject(node, "현승 지점 높이 저장");
+        Vector3 before = node.position;
+        node.position = transform.position;
+        if (node != windowStart && node != windowEnd) node.rotation = transform.rotation;   // 창문은 걷는 방향을 코드가 정하니 위치만
+        UnityEditor.EditorUtility.SetDirty(node);
+        Debug.Log($"현승 지점 저장: {node.name} y {before.y:F2} → {node.position.y:F2} (씬 저장 잊지 말기)");
+    }
+
+    [ContextMenu("자세 미리보기: 끝 (원래 자리로)")]
+    void PreviewEnd()
+    {
+        if (!previewing) return;
+        UnityEditor.Undo.RecordObject(transform, "현승 자세 미리보기 끝");
+        transform.SetPositionAndRotation(previewHomePos, previewHomeRot);
+        if (previewBones != null)
+            foreach (var (t, p, r, s) in previewBones)
+                if (t != null) { t.localPosition = p; t.localRotation = r; t.localScale = s; }
+        previewing = false;
+        previewIndex = -1;
+        Debug.Log("현승 미리보기 끝 — 원래 자리·자세로 (씬 저장 잊지 말기)");
+    }
+#endif
+
+    // 지점 이름으로 자세 짐작 (유저가 만든 상태 이름: Sit·Stand1·Stand2·Bathroom·UpCoridor·VentHang)
+    static string GuessPose(string nodeName)
+    {
+        string n = nodeName.ToLowerInvariant();
+        if (n.Contains("desk")) return "Sit";
+        if (n.Contains("bathroom")) return "Bathroom";
+        if (n.Contains("upper")) return "UpCoridor";
+        if (n.Contains("vent")) return "VentHang";
+        if (n.Contains("r1_stand")) return "Stand1";
+        if (n.Contains("r2_stand")) return "Stand2";
+        return "";
     }
 
     void UpdateWalkPath()
