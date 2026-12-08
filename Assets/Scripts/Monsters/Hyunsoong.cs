@@ -151,6 +151,26 @@ public class Hyunsoong : MonoBehaviour
     public AudioSystem audioSystem;
     public ShutterController shutter;   // R3: 셔터 닫힘·불빛 상태 읽기 (비워두면 자동)
 
+    [Header("3D 점프스케어 (12-08 — 덮치는 곳 두 군데)")]
+    [Tooltip("창문에서 당할 때 덮치는 점프스케어용 현승 (JumpscareActor, Ghost Id = Hyunsoong_Window)\n비우면 그 이름으로 자동으로 찾음. 없으면 예전 빨간 화면")]
+    public JumpscareActor windowJumpscare;
+    [Tooltip("관리실 환풍구(R3)에서 당할 때 덮치는 점프스케어용 현승 (Ghost Id = Hyunsoong_Vent)\n비우면 자동으로 찾음. 없으면 예전 빨간 화면")]
+    public JumpscareActor ventJumpscare;
+    [Tooltip("STRIKE2(퍼펫 즉사) 때 덮치는 점프스케어용 현승 — 다른 모습(구현노트 §9.2) (Ghost Id = Hyunsoong_Puppet)\n" +
+             "즉사라 Lethal은 코드가 항상 켬 → 애니 끝나면 하얗게 → 스태틱 영상 → GAME OVER. 비우면 자동으로 찾음, 없으면 예전 보라 화면")]
+    public JumpscareActor puppetJumpscare;
+    [Tooltip("퍼펫이 덮치기 전에 창문 앞을 달려 지나감 (12-08 유저) — 워크패스와 같은 길: 창문 시작(Window Start) → 창문 끝(Window End)\n" +
+             "다 달리면 퍼펫을 씬에 놓은 자리에서 덮침. 퍼펫 컨트롤러의 달리기 상태 이름 (In Place 애니). 비우면 달리기 없이 바로 덮침")]
+    public string puppetRunState = "Run";
+    [Tooltip("달리기 속도 (m/초)")]
+    public float puppetRunSpeed = 5f;
+    [Tooltip("달리는 동안 몸을 이만큼(도) 더 돌림 — 달리기 애니가 비스듬하면 조절 (걷기의 Walk Yaw Offset처럼). 음수 = 왼쪽")]
+    public float puppetRunYawOffset = 0f;
+    private bool puppetRunning = false;    // 퍼펫이 창문 앞을 달려오는 중
+    private bool strike2Done = false;      // STRIKE2는 한 번만
+    private Vector3[] runPoints;           // 달리는 길: 창문 시작 → 창문 끝 (창문 앞에서만 — 유저 12-08)
+    private float runTimer, runDuration, runLength;
+
     [Header("상태 플래그")]
     public bool isAudioBroken = false;
 
@@ -188,6 +208,9 @@ public class Hyunsoong : MonoBehaviour
         if (transitionDetector == null) transitionDetector = FindAnyObjectByType<ScreenTransitionDetector>();
         if (jumpscare == null) jumpscare = FindAnyObjectByType<JumpscareOverlay>();
         if (shutter == null) shutter = FindAnyObjectByType<ShutterController>();
+        if (windowJumpscare == null) windowJumpscare = FindJumpscareActor("Hyunsoong_Window");
+        if (ventJumpscare == null) ventJumpscare = FindJumpscareActor("Hyunsoong_Vent");
+        if (puppetJumpscare == null) puppetJumpscare = FindJumpscareActor("Hyunsoong_Puppet");
         vent = VentOccupancy.GetOrCreate();
 
         // 관리실 환풍구에선 불빛에만 보임 (현우와 같은 방식) — 없으면 자동으로 붙임
@@ -212,6 +235,7 @@ public class Hyunsoong : MonoBehaviour
 
     void Update()
     {
+        if (puppetRunning) { UpdatePuppetRun(); return; }   // STRIKE2: 퍼펫이 달려오는 중 (게임 속 현승은 허공)
         if (AI <= 0) return;   // AI 0 = 비활성 (오늘 밤 안 나옴)
 
         CheckGuarantee();
@@ -809,20 +833,134 @@ public class Hyunsoong : MonoBehaviour
 
     void Strike1()
     {
-        Debug.Log("★★ 현승 STRIKE1! 점프스케어 → 오디오 고장");
-        if (jumpscare != null) jumpscare.Play();
+        bool atVent = OnVentRoute && currentNode == VentNode;   // 관리실 환풍구에서 당함 (아니면 창문)
+        Debug.Log($"★★ 현승 STRIKE1! ({(atVent ? "환풍구" : "창문")}) 점프스케어 → 오디오 고장");
+        PlayStrike1Jumpscare(atVent);
         if (audioSystem != null) audioSystem.BreakAudio();
-        ResetToStart();
+        ResetToStart();   // 게임 속 현승은 같은 프레임에 허공으로 → 점프스케어용 현승만 보임
+    }
+
+    // STRIKE1 점프스케어 (12-08, 구현노트 §15.39): 덮친 곳(창문/환풍구)의 점프스케어용 현승이 있으면 3D
+    //   (그쪽으로 고개 휙 → 덮침 → 색 반전 잔상 = 화면 전환 → 연호 연쇄), 없으면 예전 빨간 화면
+    //   비즉사라서 Lethal은 코드가 항상 끔 (체크를 잘못해도 GAME OVER로 안 가게)
+    void PlayStrike1Jumpscare(bool atVent)
+    {
+        JumpscareActor actor = atVent ? ventJumpscare : windowJumpscare;
+        if (actor != null)
+        {
+            actor.lethal = false;
+            if (JumpscareDirector.GetOrCreate().Play(actor)) return;
+        }
+        if (jumpscare != null) jumpscare.Play();
+    }
+
+    // 씬에서 Ghost Id로 점프스케어용 현승 찾기 (대소문자·앞뒤 공백 무시, 꺼진 오브젝트도)
+    static JumpscareActor FindJumpscareActor(string id)
+    {
+        string want = id.Trim().ToLowerInvariant();
+        foreach (var act in FindObjectsByType<JumpscareActor>(FindObjectsInactive.Include))
+            if (act.ghostId != null && act.ghostId.Trim().ToLowerInvariant() == want) return act;
+        return null;
     }
 
     public void Strike2()
     {
+        if (strike2Done) return;
+        strike2Done = true;
         Debug.Log("☠☠☠ 현승 STRIKE2 - 퍼펫 즉사! 게임오버");
-        if (jumpscare != null)
-            jumpscare.PlayGameOver();
 
+        // 게임 속 현승은 허공으로 — 창문 등에 서 있다가 퍼펫과 둘이 보이지 않게 (12-08)
+        ResetToStart();
+
+        // 시계 멈춤 = 6시가 와도 못 삶 (달리는 1초 남짓 동안에도)
         if (GameManager.Instance != null)
             GameManager.Instance.GameOver("현승퍼펫");
+
+        // 3D 점프스케어 (12-08 유저, 구현노트 §15.45): 퍼펫이 창문 앞을 달려온 뒤(Update) → 퍼펫 쪽으로 고개 휙 → 덮침
+        //   → 하얗게 → 스태틱 영상 → GAME OVER (NightFlow가 끝까지 기다림 — 윤석과 같음). 달리는 동안 조작은 그대로(유저)
+        //   달리는 길 = 창문 워크패스와 같은 무브포인트 (창문 시작 → 창문 끝)
+        if (puppetJumpscare != null)
+        {
+            puppetJumpscare.lethal = true;   // 퍼펫은 언제나 즉사 (Lethal 체크를 깜빡해도)
+            if (StartPuppetRun()) return;    // 달리기 → 끝나면 UpdatePuppetRun이 덮침
+            enabled = false;
+            if (JumpscareDirector.GetOrCreate().Play(puppetJumpscare)) return;
+        }
+        enabled = false;
+        if (jumpscare != null) jumpscare.PlayGameOver();   // 퍼펫이 없으면 예전 보라 화면
+    }
+
+    // 퍼펫 달리기 시작 (유저 12-08): 창문 워크패스와 같은 길(창문 시작 → 창문 끝)만 달림 → 끝나면 퍼펫을 놓은 자리에서 덮침
+    //   (덮치는 자리까지 이어 달리기는 해 봤다가 유저가 되돌림 — 덮치는 건 환풍구식으로). 못 하면 false
+    bool StartPuppetRun()
+    {
+        if (string.IsNullOrEmpty(puppetRunState) || windowStart == null || windowEnd == null || puppetRunSpeed <= 0f) return false;
+        if (!puppetJumpscare.BeginPreRun(puppetRunState)) return false;
+
+        runPoints = new[] { windowStart.position, windowEnd.position };
+        runLength = 0f;
+        for (int i = 1; i < runPoints.Length; i++) runLength += Vector3.Distance(runPoints[i - 1], runPoints[i]);
+        runDuration = runLength / puppetRunSpeed;
+        runTimer = 0f;
+        PlaceOnRun(0f);
+
+        puppetRunning = true;
+        JumpscareDirector.GetOrCreate().ExpectLethal();   // 달리는 동안 GAME OVER 화면이 먼저 뜨지 않게
+        Debug.Log($"☠ 퍼펫 현승 — 창문 앞을 달려 지나감 ({runLength:F1}m, {runDuration:F1}초) → 덮침");
+        return true;
+    }
+
+    // 달리는 중 → 창문 끝에 닿으면 바로 덮침 (점프스케어는 퍼펫을 씬에 놓은 자리·자세에서 시작)
+    void UpdatePuppetRun()
+    {
+        runTimer += Time.deltaTime;
+        float traveled = Mathf.Min(runTimer * puppetRunSpeed, runLength);
+        PlaceOnRun(traveled);
+        if (traveled < runLength) return;
+
+        Debug.Log($"☠ 퍼펫 달리기 끝 — 덮치기 직전 달리기 애니: {puppetJumpscare.CurrentAnimFrameText()}");   // 모션 이어 맞추기용 (유저)
+        puppetRunning = false;
+        enabled = false;
+        var director = JumpscareDirector.GetOrCreate();
+        if (director.IsPlaying) puppetJumpscare.Hide();   // 다른 잔상 재생 중이면 숨겨 두고 그 뒤에 이어서 (즉사가 우선)
+        if (!director.Play(puppetJumpscare) && jumpscare != null) jumpscare.PlayGameOver();
+    }
+
+    // 달린 거리(m) → 그 구간 위의 자리 + 그 구간 방향을 봄 (꺾이는 곳에서 몸도 같이 꺾임)
+    void PlaceOnRun(float traveled)
+    {
+        for (int i = 1; i < runPoints.Length; i++)
+        {
+            Vector3 a = runPoints[i - 1], b = runPoints[i];
+            float len = Vector3.Distance(a, b);
+            bool last = i == runPoints.Length - 1;
+            if (traveled > len && !last) { traveled -= len; continue; }   // 다음 구간으로
+
+            Vector3 pos = len > 1e-4f ? Vector3.Lerp(a, b, Mathf.Clamp01(traveled / len)) : b;
+            Vector3 dir = b - a;
+            dir.y = 0f;
+            Quaternion rot = dir.sqrMagnitude > 1e-4f
+                ? Quaternion.LookRotation(dir.normalized, Vector3.up) * Quaternion.Euler(0f, puppetRunYawOffset, 0f)
+                : puppetJumpscare.transform.rotation;
+            puppetJumpscare.transform.SetPositionAndRotation(pos, rot);
+            return;
+        }
+    }
+
+    // 테스트: 오디오 고장 32초를 안 기다리고 바로 퍼펫 즉사 (플레이 중 컴포넌트 ⋮ 메뉴)
+    [ContextMenu("테스트: STRIKE2 (퍼펫 즉사)")]
+    void TestStrike2()
+    {
+        if (!Application.isPlaying) { Debug.Log("플레이 중에 눌러야 함"); return; }
+        Strike2();
+    }
+
+    // 달리는 도중 꺼지면(방전 암전 등) 퍼펫도 숨김 — 창문 앞에 멈춘 채 남지 않게
+    void OnDisable()
+    {
+        if (!puppetRunning) return;
+        puppetRunning = false;
+        if (puppetJumpscare != null) puppetJumpscare.Hide();
     }
 
     void DoActionRoll()

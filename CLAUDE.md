@@ -121,6 +121,7 @@ ViewController 100 → CCTV 200 → Panel 300. (GameManager는 기본 순서지�
 - **armed 발동 = 둘 중 먼저 오는 쪽** (§14 원안 "자동만"을 유저가 변경, 구현노트 §15.10): ① 화면 전환 시 즉시(HandleScreenTransition 구독 유지) ② 안 해도 `armedAutoDelay` 5초 뒤 자동. CCTV/패널 보고 있었으면 jumpscare.Play()가 강제로 닫음. **연호 캐스케이드(§15.24 이후):** 잔상 = 시야 상실 → 연호가 빼꼼·관리실 안이면 잔상 끝나고 이어서 즉사(창문앞이면 상관없음 — 예전엔 빼꼼으로 넘어갔음).
 - 창고 노드 도착 시 "와장창" 로그 — 소리는 Phase 8.
 - **리깅 모델 + 위치별 자세(12-05, §15.44):** 씬 `Students/HyunSoong` = 믹사모 리깅 모델 + Animator `HyunSoong.controller`(1프레임 자세 상태 Sit·Stand1·Stand2·Bathroom·UpCoridor·VentHang·SitLobby·CoridorDown·Vent(관리실 환풍구 `HW_VEnt` — 현우와 같이 쓰는 지점이라 높이는 Vent.anim에서) + 걷기 Walk). **`nodePoses`(지점 → 상태 이름)**로 도착할 때 `Animator.Play`, 없으면 `defaultPose`, 워크패스 동안 `walkPose`(+ `faceWalkDirection` 걷는 방향 보기, `walkYawOffset` -32° = 걷기 애니 엉덩이 틀어짐 보정). ⋮ "위치별 자세 목록 채우기". ⚠️ 지점 높이가 옛 캡슐 기준(모델 원점 = 발이라 뜨거나 묻힘) → ⋮ **"자세 미리보기: 다음 지점 / 지금 자리를 이 지점에 저장 / 끝"**(편집 모드)으로 맞춤.
+- **3D 점프스케어(12-08, §15.45):** STRIKE1 = 덮친 곳별로 `windowJumpscare`(Ghost Id `Hyunsoong_Window`) / `ventJumpscare`(`Hyunsoong_Vent`, R3 관리실 환풍구) — 비즉사라 Lethal은 코드가 끔, 없으면 빨간 화면. STRIKE2 = 퍼펫 `puppetJumpscare`(`Hyunsoong_Puppet`, 다른 모습 — Lethal은 코드가 켬): 게임 속 현승 허공 + 시계 멈춤 → **퍼펫이 창문 워크패스 길(창문 시작 → 끝)을 달려 지나감** → **환풍구식으로**(기본 상태 `VentjumpScare`, 자리 = 환풍구용과 같게)(`puppetRunState` "Run" In Place, `puppetRunSpeed`, 조작 그대로) → 덮침 → 하얗게 → 스태틱 → GAME OVER(`ExpectLethal`로 달리는 동안 GAME OVER 안 뜸). ⋮ "테스트: STRIKE2 (퍼펫 즉사)". ⚠️ 복사본마다 **컨트롤러 따로**(기본 상태 애니를 트니까). 복사본 3개여도 메시·텍스처는 공유라 용량 그대로.
 
 ### 4.2 현우 (Hyunwoo.cs) — COMPLETE 완전체, 엔진B + 판정 A + 모델/애니
 - 환풍구 루트 노드 [허공, 공부방2 앉음, 환풍구 매달림, 화장실, 관리실 입구]. 스태틱은 index 1·2·3에서만(화장실=사라지는 순간).
@@ -134,7 +135,7 @@ ViewController 100 → CCTV 200 → Panel 300. (GameManager는 기본 순서지�
   - **armed:** 아직 환풍구에 있음(셔터 소용없음, 고개 돌려도 안 당함). **화면 전환 또는 `comeBehindTime` 6초**(옛 armedGrace, FormerlySerializedAs) → **Behind(등 뒤로 = 환풍구에서 사라짐)**.
   - **Behind:** 시야 구역이 **환풍구 말고 다른 곳으로 바뀌는 순간** 갑툭튀 → GetHit(스택+1). 환풍구 쪽으로 돌리는 건 안전. `behindAttackTime`(0 = 끔, 유저 설계대로) 켜면 고개 안 돌려도 N초 뒤 갑툭튀.
   - **격퇴와 등 뒤로가 똑같이 보임**(빈 환풍구) = 심리전 — 유저 설계.
-- 밤별 `aiByNight` {0,0,5,6,10,13} (1일 비활성). **5시 퇴장**(`leaveHour`, 이동 중일 때 허공으로). **2일차는 스택 대신 배터리 -15**(`stackFromNight` 3, `earlyNightBatteryCost`).
+- 밤별 `aiByNight` {0,0,5,6,10,13} (1일 비활성). **시작 1시**(12-08 유저 — 씬 `startHourByNight` 전부 1, 1시 전엔 허공 타이머도 안 흐름 → 첫 등장만 늦어짐, §15.45). **5시 퇴장**(`leaveHour`, 이동 중일 때 허공으로). **2일차는 스택 대신 배터리 -15**(`stackFromNight` 3, `earlyNightBatteryCost`).
 - **stackCount 후폭풍 (3일차~, 구현노트 §15.18 → 12-01 §15.35):** **스택마다 관리실 퓨즈함 퓨즈 1개씩 사라짐**(`FuseIndicator`, 복구해도 안 돌아옴) / 1 = ~~관리실 조명 깜빡~~(12-01 뺌 — 연호 창문 깜빡임과 헷갈림) / 2 = 조명 나감 / 3 = **배선 고장**(`WiringFailure`, 밤당 1회). 조명은 **단계식**(2가 1을 덮어씀). **+ 1스택부터 시계 분 고장**(쌓이는 효과 — 2스택에도 남음, 배선 복구 때 수리, §15.22). 배선 고장 낸 뒤 또 당하면 배터리 -15(`stacksSpent`). **후폭풍을 잔상(jumpscare.Play)보다 먼저** 부름 — 순서 바꾸면 잔상 중 시야 회전 잠금이 풀림.
 - 2스택 효과는 원래 "CCTV 노이즈"였으나 카메라 에러와 겹쳐서 **"조명 나감"으로 변경됨**(구현노트 §12.2). **환풍구 불빛은 배선 고장 때 말고는 안 건드림**(유저 결정 — §12.2의 "불빛 확인 방해"는 안 함).
 - 테스트: 플레이 중 Inspector에서 `stackCount`를 0/1/2로 놓고 한 번 당하면 다음 단계 효과가 나옴.

@@ -34,6 +34,12 @@ public class JumpscareDirector : MonoBehaviour
 
     public bool IsPlaying => phase != Phase.Idle;
 
+    // 즉사 점프스케어 예고 (12-08 현승 퍼펫 — 창문 앞을 달려온 뒤 덮침):
+    //   GAME OVER는 이미 났지만 점프스케어가 아직 시작 전 → 그동안 NightFlow가 GAME OVER 화면을 띄우지 않게.
+    //   즉사 점프스케어가 실제로 시작되면 풀림 (안 오면 NightFlow의 안전장치 시간 뒤 GAME OVER)
+    private bool expectingLethal = false;
+    public void ExpectLethal() { expectingLethal = true; }
+
     // GAME OVER 화면을 띄워도 되나 (NightFlow가 읽음) — 점프스케어 없음, 또는 즉사 스태틱이 끝난 뒤
     //   스태틱 영상이 있으면 영상이 끝까지 나온 뒤 (12-05 유저 — 영상 끝나기 전에 GAME OVER로 넘어가 버렸음)
     //   영상이 없으면(코드 스태틱) lethalStatic초 뒤
@@ -41,7 +47,7 @@ public class JumpscareDirector : MonoBehaviour
     {
         get
         {
-            if (phase == Phase.Idle) return true;
+            if (phase == Phase.Idle) return !expectingLethal;   // 즉사 점프스케어가 곧 나올 예정이면 아직 (현승 퍼펫이 달려오는 중)
             if (phase != Phase.WhiteStatic || cur == null) return false;
             if (usingVideo) return videoDone || t >= cur.whiteFade + (float)cur.staticVideo.length + 2f;   // 영상이 안 끝나면 안전장치
             return t >= cur.whiteFade + cur.lethalStatic;
@@ -183,6 +189,7 @@ public class JumpscareDirector : MonoBehaviour
         }
 
         cur = a;
+        if (a.lethal) expectingLethal = false;   // 예고했던 즉사가 시작됨
         worstFrame = 0f;
         inPlace = cameraHome != null;
         if (overlay != null) overlay.BeginExternal();   // 조작 잠금 + 재생 중
@@ -236,7 +243,7 @@ public class JumpscareDirector : MonoBehaviour
         if (a.codeLunge && toHead.magnitude > a.endDistance)
             lungeTo += (camPos + camFwd * a.endDistance + Vector3.up * a.endHeightOffset) - headEnd;
 
-        Debug.Log($"★ 점프스케어 — {a.ghostId}{(a.lethal ? " (즉사)" : "")}{(inPlace ? " [전기실 모드]" : "")}");
+        Debug.Log($"★ 점프스케어 — {a.ghostId}{(a.lethal ? " (즉사)" : "")}{(inPlace ? " [전기실 모드]" : "")} — 애니 {a.ClipName}");
         if (!a.turnCamera)   // 안 돌리더라도 카메라는 제자리(의자 / 방 자리)로
         {
             if (inPlace) cam.transform.SetPositionAndRotation(homeWorldPos, lookWorldRot);

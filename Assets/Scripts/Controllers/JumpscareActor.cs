@@ -143,7 +143,31 @@ public class JumpscareActor : MonoBehaviour
         if (head == null) Debug.LogWarning($"JumpscareActor({ghostId}): Head 뼈를 못 찾음 — Look Target에 얼굴 위치를 넣어줘");
         hips = FindBone(model != null ? model : transform, "hips");
         if (removeAnimMove && hips == null) Debug.LogWarning($"JumpscareActor({ghostId}): Hips 뼈를 못 찾음 — Remove Anim Move가 안 됨");
+        WarnRootCurves();
         Hide();
+    }
+
+    // 애니가 이 오브젝트(모델 루트) 자체의 위치·회전을 움직이면 코드가 옮기는 자리(달리기·날아오기)가 매 프레임 덮어써짐
+    //   (12-08 현승 퍼펫: 덮치기 애니에 루트 위치 키가 있어서 복도에서 안 뛰고 경비실 안에서 제자리 달리기 + 높이 오프셋이 안 먹음)
+    //   Animation 창 녹화 중에 모델 자체를 옮기면 이 키가 생김 → 뼈(Hips)를 옮겨야 함. 편집기에서만 확인
+    void WarnRootCurves()
+    {
+#if UNITY_EDITOR
+        if (anim == null || anim.runtimeAnimatorController == null) return;
+        string rootPath = UnityEditor.AnimationUtility.CalculateTransformPath(anim.transform, anim.transform);
+        foreach (var c in anim.runtimeAnimatorController.animationClips)
+        {
+            if (c == null) continue;
+            foreach (var bnd in UnityEditor.AnimationUtility.GetCurveBindings(c))
+            {
+                if (bnd.path != rootPath || bnd.type != typeof(Transform)) continue;
+                if (!bnd.propertyName.StartsWith("m_LocalPosition") && !bnd.propertyName.StartsWith("m_LocalRotation") && !bnd.propertyName.StartsWith("localEulerAngles")) continue;
+                Debug.LogWarning($"JumpscareActor({ghostId}): 애니 '{c.name}'이 모델 자체({anim.name})의 위치·회전을 움직임 — 코드가 옮기는 자리(날아오기·달리기)가 덮어써짐. " +
+                                 $"Animation 창에서 맨 위 '{anim.name} : Position/Rotation' 줄을 지우고, 높이 등은 Hips 뼈로 움직일 것");
+                break;
+            }
+        }
+#endif
     }
 
     static Transform FindBone(Transform root, string endsWith)
@@ -220,6 +244,7 @@ public class JumpscareActor : MonoBehaviour
         {
             anim.Rebind();
             anim.speed = 0f;             // 시간은 감독이 SetAnimTime으로 직접 몲
+            if (preRunReturnHash != 0) { anim.Play(preRunReturnHash, 0, 0f); preRunReturnHash = 0; }   // 달리기 뒤면 점프스케어 애니로 되돌림
             anim.Update(0f);
             stateHash = anim.GetCurrentAnimatorStateInfo(0).fullPathHash;
             var info = anim.GetCurrentAnimatorClipInfo(0);
@@ -275,6 +300,54 @@ public class JumpscareActor : MonoBehaviour
             hips.position = Body.TransformPoint(new Vector3(hipsStart.x, p.y, hipsStart.z));
         }
     }
+
+    // 덮치기 전에 미리 보여주기 (12-08 현승 퍼펫 — 창문 앞을 달려온 뒤 덮침)
+    //   자식을 켜고 애니메이터를 그 상태(예: Run)로 제 속도 재생. 자리 옮기기는 부르는 쪽이 함.
+    //   다 달리면 감독의 Play가 원래 자리(씬에 놓은 자리)·기본 상태(점프스케어 애니) 첫 프레임으로 다시 맞춤
+    //   상태가 없으면 다시 숨기고 false (부르는 쪽은 달리기 없이 바로 덮침)
+    public bool BeginPreRun(string state)
+    {
+        if (anim == null || string.IsNullOrEmpty(state)) return false;
+        foreach (var p in parts) if (p != null) p.SetActive(true);
+        int hash = Animator.StringToHash(state);
+        anim.Rebind();
+        anim.Update(0f);
+        preRunReturnHash = anim.GetCurrentAnimatorStateInfo(0).fullPathHash;   // 기본 상태(점프스케어 애니) — 덮칠 때 여기로 되돌림
+        if (!anim.isActiveAndEnabled || !anim.HasState(0, hash))
+        {
+            Debug.LogWarning($"JumpscareActor({ghostId}): 애니메이터에 '{state}' 상태가 없음 — 달리기 없이 바로 덮침 (컨트롤러에 상태를 추가하고 이름을 똑같이)");
+            Hide();
+            return false;
+        }
+        anim.speed = 1f;
+        anim.Play(hash, 0, 0f);
+        return true;
+    }
+
+    // 지금 애니가 몇 프레임째인지 (로그용 — 달리기 끝 프레임을 점프스케어 첫 자세와 이어 맞출 때, 12-08 유저)
+    //   프레임 = Animation 창 기준 (그 애니의 Sample Rate)
+    public string CurrentAnimFrameText()
+    {
+        if (anim == null || !anim.isActiveAndEnabled) return "(애니메이터 없음)";
+        var info = anim.GetCurrentAnimatorClipInfo(0);
+        if (info.Length == 0 || info[0].clip == null) return "(재생 중인 애니 없음)";
+        var c = info[0].clip;
+        var st = anim.GetCurrentAnimatorStateInfo(0);
+        float t = Mathf.Repeat(st.normalizedTime, 1f) * c.length;
+        int total = Mathf.RoundToInt(c.length * c.frameRate);
+        return $"{c.name} {t * c.frameRate:F1}프레임 / {total} ({t:F3}초, {c.frameRate:F0}fps, {Mathf.FloorToInt(st.normalizedTime)}바퀴 돈 뒤)";
+    }
+
+    // 덮치기 전 달리기(BeginPreRun) 전에 있던 상태 = 기본 상태(점프스케어 애니).
+    //   12-08: 달리기(Run) 상태가 그대로 남아서 덮칠 때도 달리기 애니가 나왔음(경비실 안에서 뛰는 모션) → ShowFrozen이 여기로 확실히 되돌림
+    private int preRunReturnHash = 0;
+
+    // 덮칠 때 쓰는 애니 이름 (로그용)
+    public string ClipName => clip != null ? clip.name : "(애니 없음)";
+
+    // 씬에 놓은 자리·방향 (덮치기 시작하는 곳)
+    public Vector3 HomePosition => homePos;
+    public Quaternion HomeRotation => homeRot;
 
     public void Hide()
     {
