@@ -2,7 +2,7 @@ using UnityEngine;
 
 // 점프스케어용 귀신 (12-01 유저 — 구현노트 §15.39) — 게임 속 귀신과 별개인 "점프스케어 전용 복사본"에 붙임
 //   구조: [이 스크립트가 붙은 빈 오브젝트] → 자식 = 모델(애니메이터 + 점프스케어 애니메이션이 기본 상태) (+ 조명 등)
-//   평소엔 자식이 전부 꺼져 있음 → 점프스케어 때만 켜짐
+//   평소엔 자식이 안 보임(그리기만 끔 — 오브젝트는 켜 둠, 12-08 렉 줄이기) → 점프스케어 때만 보임
 //   ⭐ 자리·방향 = 씬에 놓은 그대로 (유저가 직접 맞춘 포즈 — 코드가 몸을 돌리지 않음. 필요하면 Face Camera)
 //   흐름(JumpscareDirector): ① 귀신은 처음부터 그 자리에 서 있음(애니 첫 프레임에 멈춤) + 카메라가 그 얼굴로 다 돌아감
 //                            ② 잠깐 멈칫 ③ 애니 시작 + 얼굴이 "카메라 ↔ 얼굴" 줄을 따라 일직선으로 날아옴(카메라는 고정, 떨림만)
@@ -124,6 +124,19 @@ public class JumpscareActor : MonoBehaviour
     private int stateHash;
     private GameObject[] parts;
     private bool warnedLook = false;
+
+    // 숨기기 = 끄지 않고 안 보이게만 (12-08 — 렉 줄이기)
+    //   예전엔 자식(모델·뼈)을 SetActive로 껐다 켜서, 켤 때마다 애니메이터가 뼈를 다시 묶고(Rebind) 큰 스캔 메시를 다시 준비하느라
+    //   점프스케어 시작마다 0.33초 넘게 멈칫했음(로그 "가장 긴 프레임 0.33초"). 퍼펫 달리기 시작할 때도 같은 렉.
+    //   → 자식은 늘 켜 두고, 렌더러는 그리기만 끄고(forceRenderingOff), 조명·충돌체·소리·파티클만 켜고 끔
+    private Renderer[] rends;
+    private Light[] lights;
+    private bool[] lightOn;                 // 씬에서 원래 켜져 있던 조명만 다시 켬
+    private Collider[] cols;
+    private bool[] colOn;
+    private AudioSource[] audios;           // Play On Awake 소리 = 나타날 때 재생 (예전 켜질 때처럼)
+    private ParticleSystem[] particles;     // Play On Awake 파티클 = 나타날 때 재생
+    private int defaultStateHash;           // 애니메이터 기본 상태(점프스케어 애니) — Rebind 대신 이걸로 처음으로 되돌림
     private Transform hips;                 // 엉덩이 뼈 (Remove Anim Move용)
     private Vector3 hipsStart;              // 첫 프레임 엉덩이 자리 (모델 기준)
 
@@ -135,6 +148,7 @@ public class JumpscareActor : MonoBehaviour
         homeRot = transform.rotation;
         parts = new GameObject[transform.childCount];
         for (int i = 0; i < parts.Length; i++) parts[i] = transform.GetChild(i).gameObject;
+        CollectHideables();
         anim = model != null ? model.GetComponentInChildren<Animator>(true) : GetComponentInChildren<Animator>(true);
         if (model == null && anim != null) model = anim.transform;
         if (anim != null && anim.runtimeAnimatorController != null && anim.runtimeAnimatorController.animationClips.Length > 0)
@@ -147,6 +161,70 @@ public class JumpscareActor : MonoBehaviour
         Hide();
     }
 
+    // 애니메이터 기본 상태 기억 (게임 시작 때 한 번 — 밤 시작 화면이 밝아지는 동안이라 렉이 있어도 안 보임)
+    void Start()
+    {
+        RememberDefaultState();
+    }
+
+    void RememberDefaultState()
+    {
+        if (defaultStateHash != 0 || anim == null || !anim.isActiveAndEnabled) return;
+        anim.Rebind();
+        anim.Update(0f);
+        defaultStateHash = anim.GetCurrentAnimatorStateInfo(0).fullPathHash;
+    }
+
+    // 자식들 중 숨길 때 끌 것 모으기 (씬에 원래 켜져 있던 상태 기억)
+    void CollectHideables()
+    {
+        var rl = new System.Collections.Generic.List<Renderer>();
+        var ll = new System.Collections.Generic.List<Light>();
+        var cl = new System.Collections.Generic.List<Collider>();
+        var al = new System.Collections.Generic.List<AudioSource>();
+        var pl = new System.Collections.Generic.List<ParticleSystem>();
+        foreach (var p in parts)
+        {
+            if (p == null) continue;
+            rl.AddRange(p.GetComponentsInChildren<Renderer>(true));
+            ll.AddRange(p.GetComponentsInChildren<Light>(true));
+            cl.AddRange(p.GetComponentsInChildren<Collider>(true));
+            al.AddRange(p.GetComponentsInChildren<AudioSource>(true));
+            pl.AddRange(p.GetComponentsInChildren<ParticleSystem>(true));
+        }
+        rends = rl.ToArray();
+        lights = ll.ToArray();
+        lightOn = new bool[lights.Length];
+        for (int i = 0; i < lights.Length; i++) lightOn[i] = lights[i].enabled;
+        cols = cl.ToArray();
+        colOn = new bool[cols.Length];
+        for (int i = 0; i < cols.Length; i++) colOn[i] = cols[i].enabled;
+        audios = al.ToArray();
+        particles = pl.ToArray();
+    }
+
+    // 보이기/숨기기 — 오브젝트는 안 끔 (렉 없음)
+    void SetShown(bool on)
+    {
+        if (rends != null) foreach (var r in rends) if (r != null) r.forceRenderingOff = !on;
+        if (lights != null) for (int i = 0; i < lights.Length; i++) if (lights[i] != null) lights[i].enabled = on && lightOn[i];
+        if (cols != null) for (int i = 0; i < cols.Length; i++) if (cols[i] != null) cols[i].enabled = on && colOn[i];
+        if (audios != null)
+            foreach (var a in audios)
+            {
+                if (a == null) continue;
+                if (!on) a.Stop();
+                else if (a.playOnAwake) a.Play();
+            }
+        if (particles != null)
+            foreach (var ps in particles)
+            {
+                if (ps == null) continue;
+                if (!on) ps.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
+                else if (ps.main.playOnAwake) ps.Play(true);
+            }
+    }
+
     // 애니가 이 오브젝트(모델 루트) 자체의 위치·회전을 움직이면 코드가 옮기는 자리(달리기·날아오기)가 매 프레임 덮어써짐
     //   (12-08 현승 퍼펫: 덮치기 애니에 루트 위치 키가 있어서 복도에서 안 뛰고 경비실 안에서 제자리 달리기 + 높이 오프셋이 안 먹음)
     //   Animation 창 녹화 중에 모델 자체를 옮기면 이 키가 생김 → 뼈(Hips)를 옮겨야 함. 편집기에서만 확인
@@ -154,6 +232,8 @@ public class JumpscareActor : MonoBehaviour
     {
 #if UNITY_EDITOR
         if (anim == null || anim.runtimeAnimatorController == null) return;
+        if (anim.transform != transform) return;   // 애니메이터가 자식 모델에 있으면(현우) 코드는 부모를 옮김 → 상관없음
+        if (style == Style.PopUp) return;          // 갑툭튀(윤석)는 코드가 안 옮김 → 상관없음
         string rootPath = UnityEditor.AnimationUtility.CalculateTransformPath(anim.transform, anim.transform);
         foreach (var c in anim.runtimeAnimatorController.animationClips)
         {
@@ -239,12 +319,12 @@ public class JumpscareActor : MonoBehaviour
     // ① 보이기 — 애니메이션 첫 프레임에 멈춘 채 서 있음
     public void ShowFrozen()
     {
-        foreach (var p in parts) if (p != null) p.SetActive(true);
+        SetShown(true);
         if (anim != null && anim.isActiveAndEnabled)
         {
-            anim.Rebind();
+            RememberDefaultState();      // (보통은 Start에서 이미 함)
             anim.speed = 0f;             // 시간은 감독이 SetAnimTime으로 직접 몲
-            if (preRunReturnHash != 0) { anim.Play(preRunReturnHash, 0, 0f); preRunReturnHash = 0; }   // 달리기 뒤면 점프스케어 애니로 되돌림
+            anim.Play(defaultStateHash, 0, 0f);   // 기본 상태(점프스케어 애니) 처음으로 — 달리기 뒤여도 확실히 (Rebind는 렉이라 안 씀)
             anim.Update(0f);
             stateHash = anim.GetCurrentAnimatorStateInfo(0).fullPathHash;
             var info = anim.GetCurrentAnimatorClipInfo(0);
@@ -308,17 +388,14 @@ public class JumpscareActor : MonoBehaviour
     public bool BeginPreRun(string state)
     {
         if (anim == null || string.IsNullOrEmpty(state)) return false;
-        foreach (var p in parts) if (p != null) p.SetActive(true);
         int hash = Animator.StringToHash(state);
-        anim.Rebind();
-        anim.Update(0f);
-        preRunReturnHash = anim.GetCurrentAnimatorStateInfo(0).fullPathHash;   // 기본 상태(점프스케어 애니) — 덮칠 때 여기로 되돌림
+        RememberDefaultState();
         if (!anim.isActiveAndEnabled || !anim.HasState(0, hash))
         {
             Debug.LogWarning($"JumpscareActor({ghostId}): 애니메이터에 '{state}' 상태가 없음 — 달리기 없이 바로 덮침 (컨트롤러에 상태를 추가하고 이름을 똑같이)");
-            Hide();
             return false;
         }
+        SetShown(true);
         anim.speed = 1f;
         anim.Play(hash, 0, 0f);
         return true;
@@ -338,10 +415,6 @@ public class JumpscareActor : MonoBehaviour
         return $"{c.name} {t * c.frameRate:F1}프레임 / {total} ({t:F3}초, {c.frameRate:F0}fps, {Mathf.FloorToInt(st.normalizedTime)}바퀴 돈 뒤)";
     }
 
-    // 덮치기 전 달리기(BeginPreRun) 전에 있던 상태 = 기본 상태(점프스케어 애니).
-    //   12-08: 달리기(Run) 상태가 그대로 남아서 덮칠 때도 달리기 애니가 나왔음(경비실 안에서 뛰는 모션) → ShowFrozen이 여기로 확실히 되돌림
-    private int preRunReturnHash = 0;
-
     // 덮칠 때 쓰는 애니 이름 (로그용)
     public string ClipName => clip != null ? clip.name : "(애니 없음)";
 
@@ -351,8 +424,17 @@ public class JumpscareActor : MonoBehaviour
 
     public void Hide()
     {
-        if (parts != null) foreach (var p in parts) if (p != null) p.SetActive(false);
+        SetShown(false);
         transform.SetPositionAndRotation(homePos, homeRot);
+    }
+
+    // 테스트: 메뉴를 누른 직후엔 편집기 화면이 다시 그려지며 한 프레임이 길어질 수 있음 → 렉 확인은 2초 뒤 재생으로 (12-08)
+    [ContextMenu("테스트: 2초 뒤 점프스케어 재생 (렉 확인용)")]
+    void TestPlayDelayed()
+    {
+        if (!Application.isPlaying) { Debug.Log("플레이 중에 눌러야 함"); return; }
+        Debug.Log($"{ghostId}: 2초 뒤 점프스케어 (그 사이 게임 화면을 클릭해 두기)");
+        Invoke(nameof(TestPlay), 2f);
     }
 
     // 테스트: 플레이 중 컴포넌트 ⋮ 메뉴에서

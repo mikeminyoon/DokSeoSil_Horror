@@ -955,6 +955,15 @@ public class Hyunsoong : MonoBehaviour
         Strike2();
     }
 
+    // ⋮ 메뉴를 누른 직후엔 편집기 때문에 한 프레임이 0.33초쯤 길어짐 → 달리기 끝 프레임·렉을 볼 땐 2초 뒤로 (12-08)
+    [ContextMenu("테스트: 2초 뒤 STRIKE2 (퍼펫 즉사)")]
+    void TestStrike2Delayed()
+    {
+        if (!Application.isPlaying) { Debug.Log("플레이 중에 눌러야 함"); return; }
+        Debug.Log("현승: 2초 뒤 STRIKE2 (그 사이 게임 화면을 클릭해 두기)");
+        Invoke(nameof(TestStrike2), 2f);
+    }
+
     // 달리는 도중 꺼지면(방전 암전 등) 퍼펫도 숨김 — 창문 앞에 멈춘 채 남지 않게
     void OnDisable()
     {

@@ -36,6 +36,8 @@ public class Yeonho : MonoBehaviour
         public Transform standPoint;
         [Tooltip("붙은 방 번호 (한쪽만 적어도 양쪽으로 침)")]
         public int[] neighbors;
+        [Tooltip("이 방에서의 자세 = 연호 모델 애니메이터 상태 이름 (12-09 유저 B안 — 방마다 다르게). 비우면 Default Pose")]
+        public string pose;
     }
 
     [Header("지도 (방 번호 = CCTV 방 번호 = roomFeeds 인덱스 = CAM 번호 - 1)")]
@@ -64,6 +66,17 @@ public class Yeonho : MonoBehaviour
 
     [Header("등장")]
     public GameObject model;
+
+    [Header("자세 (12-09 — 애니메이터 상태 이름, 방별 자세는 지도의 각 방 Pose 칸)")]
+    [Tooltip("연호 Animator (비우면 자동 — 이 오브젝트(yeono)나 그 밑 모델에서 찾음)")]
+    public Animator animator;
+    [Tooltip("방 Pose 칸이 빈 곳의 자세")]
+    public string defaultPose = "Stand";
+    [Tooltip("창문앞 자세 (방전 암전 때 창문앞도 이 자세). 비우면 Default Pose")]
+    public string windowFrontPose = "";
+    [Tooltip("빼꼼 자세. 비우면 Default Pose")]
+    public string peekPose = "";
+    private readonly HashSet<string> warnedPoses = new HashSet<string>();
     public float spawnDelayMin = 10f;
     public float spawnDelayMax = 25f;
 
@@ -190,6 +203,9 @@ public class Yeonho : MonoBehaviour
 
     void Start()
     {
+#if UNITY_EDITOR
+        WarnRootMoveCurves();
+#endif
         spawnWait = Random.Range(spawnDelayMin, spawnDelayMax);
         if (model != null) model.SetActive(false);
         if (monitor == null) monitor = FindAnyObjectByType<MonitorDisplay>();
@@ -540,6 +556,7 @@ public class Yeonho : MonoBehaviour
         currentRoom = room;
         Transform p = rooms[room].standPoint;
         transform.SetPositionAndRotation(p.position, p.rotation);
+        PlayPose(rooms[room].pose);   // 그 방 자세 (12-09)
         if (monitor != null) monitor.GhostMoveStatic();
 
         // 창고는 화면이 안 보임 → 들어가는 순간 우당탕 (어디서든 들림). 나갈 땐 소리 없음
@@ -568,6 +585,7 @@ public class Yeonho : MonoBehaviour
         currentRoom = -1;
         confrontTimer = 0f;
         if (windowFrontPos != null) transform.SetPositionAndRotation(windowFrontPos.position, windowFrontPos.rotation);
+        PlayPose(windowFrontPose);
         if (monitor != null) monitor.GhostMoveStatic();   // 세로복도에서 사라지는 순간도 지직 (눈앞 순간이동 안 보이게)
         if (sounds != null) sounds.PlayWindowArrive();     // 임시 숨소리
         SetWindowPresence(true);                           // 창문앞 복도 조명 깜빡 + 실루엣 (유저 요청)
@@ -588,6 +606,7 @@ public class Yeonho : MonoBehaviour
         state = State.Peeking;
         entryTimer = 0f;
         if (peekPos != null) transform.SetPositionAndRotation(peekPos.position, peekPos.rotation);
+        PlayPose(peekPose);
         Debug.Log($"★★★ 연호 빼꼼! — CCTV·패널 올리면 {doorEntryTime:F1}초 안에 세로복도 종 / 시야 잃으면 즉사");
         SetStatus("빼꼼");
     }
@@ -713,7 +732,10 @@ public class Yeonho : MonoBehaviour
                 // 빼꼼이었으면 바로 창문앞으로 움찔 물러남 — 반응 텀(1.5~4초) 동안 빼꼼 자세로 서 있다 가면
                 // "종 쳤는데 빼꼼했다가 감"처럼 보임 (유저 11-27: 창문앞 시간이 끝나는 순간 종이 겹치면 생김)
                 if (state == State.Peeking && windowFrontPos != null)
+                {
                     transform.SetPositionAndRotation(windowFrontPos.position, windowFrontPos.rotation);
+                    PlayPose(windowFrontPose);
+                }
                 state = State.Moving;     // 떠나는 중 — 빼꼼 카운트·즉사 판정 멈춤 (모습은 반응 텀 동안 창문앞)
                 currentRoom = -1;
                 ScheduleLure(windowRoom, true);
@@ -893,6 +915,214 @@ public class Yeonho : MonoBehaviour
         if (windowFrontPos != null)
             transform.SetPositionAndRotation(windowFrontPos.position, windowFrontPos.rotation);
         if (model != null) model.SetActive(true);
+        PlayPose(windowFrontPose);
+    }
+
+#if UNITY_EDITOR
+    // ================= 자세 미리보기 (편집 모드, 12-09 — 현승과 같은 도구) =================
+    //   연호를 각 자리(방 8개 + 창문앞 + 빼꼼)에 그 자세로 세워 봄 → 연호(이 오브젝트)를 위아래·앞뒤로 옮겨 맞춤
+    //   → "지금 자리를 이 지점에 저장" (자리 = Main_MovePoint 지점들, 연호만 씀)
+    //   지점들이 옛 캡슐 기준이라 리깅 모델이 뜨거나 묻힐 수 있음 (모델은 yeono 밑 (0, -1, 0)에 둠 = 캡슐 발 높이)
+    [Header("자세 미리보기 (편집 모드) — 확인용")]
+    public int previewIndex = -1;
+    private bool previewing = false;
+    private Vector3 previewHomePos;
+    private Quaternion previewHomeRot;
+    private bool previewModelWasActive;
+    private List<(Transform t, Vector3 p, Quaternion r, Vector3 s)> previewBones;
+
+    List<(Transform point, string pose, string label)> PreviewPoints()
+    {
+        var list = new List<(Transform, string, string)>();
+        if (rooms != null)
+            for (int i = 0; i < rooms.Length; i++)
+                if (rooms[i] != null && rooms[i].standPoint != null)
+                    list.Add((rooms[i].standPoint, string.IsNullOrEmpty(rooms[i].pose) ? defaultPose : rooms[i].pose, $"{i} {rooms[i].name}"));
+        if (windowFrontPos != null) list.Add((windowFrontPos, string.IsNullOrEmpty(windowFrontPose) ? defaultPose : windowFrontPose, "창문앞"));
+        if (peekPos != null) list.Add((peekPos, string.IsNullOrEmpty(peekPose) ? defaultPose : peekPose, "빼꼼"));
+        return list;
+    }
+
+    // 애니메이터 컨트롤러에서 상태 이름으로 클립 찾아 첫 프레임 자세로
+    bool PreviewSamplePose(string pose)
+    {
+        var anim = animator != null ? animator : FindPoseAnimator();
+        var ctrl = anim != null ? anim.runtimeAnimatorController as UnityEditor.Animations.AnimatorController : null;
+        if (ctrl == null || string.IsNullOrEmpty(pose)) return false;
+        foreach (var st in ctrl.layers[0].stateMachine.states)
+            if (st.state.name == pose && st.state.motion is AnimationClip clip) { clip.SampleAnimation(anim.gameObject, 0f); return true; }
+        return false;
+    }
+
+    [ContextMenu("자세 미리보기: 다음 지점")]
+    void PreviewNext()
+    {
+        if (Application.isPlaying) { Debug.Log("연호 미리보기: 플레이 중이 아닐 때만"); return; }
+        var list = PreviewPoints();
+        if (list.Count == 0) { Debug.LogWarning("연호 미리보기: 지점이 없음 (지도 자리를 먼저 채울 것)"); return; }
+        if (!previewing)
+        {
+            previewing = true;
+            previewHomePos = transform.position;
+            previewHomeRot = transform.rotation;
+            previewModelWasActive = model != null && model.activeSelf;
+            previewBones = new List<(Transform, Vector3, Quaternion, Vector3)>();
+            foreach (var b in GetComponentsInChildren<Transform>(true)) previewBones.Add((b, b.localPosition, b.localRotation, b.localScale));
+            previewIndex = -1;
+        }
+        if (model != null && !model.activeSelf) model.SetActive(true);
+        previewIndex = (previewIndex + 1) % list.Count;
+        var (point, pose, label) = list[previewIndex];
+        UnityEditor.Undo.RecordObject(transform, "연호 자세 미리보기");
+        transform.SetPositionAndRotation(point.position, point.rotation);
+        bool ok = PreviewSamplePose(pose);
+        UnityEditor.Selection.activeGameObject = gameObject;
+        UnityEditor.SceneView.lastActiveSceneView?.Frame(new Bounds(point.position, Vector3.one * 3f), false);
+        Debug.Log($"연호 미리보기 {previewIndex + 1}/{list.Count}: {label} ({point.name}) — 자세 {pose}{(ok ? "" : " (상태를 못 찾음)")}\n" +
+                  "→ 연호(yeono, 이 오브젝트)를 옮겨 발을 바닥에 맞춤 → ⋮ \"자세 미리보기: 지금 자리를 이 지점에 저장\"");
+    }
+
+    [ContextMenu("자세 미리보기: 지금 자리를 이 지점에 저장")]
+    void PreviewSave()
+    {
+        if (!previewing || previewIndex < 0) { Debug.Log("연호 미리보기: 먼저 \"다음 지점\"으로 세워 볼 것"); return; }
+        var list = PreviewPoints();
+        if (previewIndex >= list.Count) return;
+        var (point, _, label) = list[previewIndex];
+        UnityEditor.Undo.RecordObject(point, "연호 지점 저장");
+        Vector3 before = point.position;
+        point.SetPositionAndRotation(transform.position, transform.rotation);
+        UnityEditor.EditorUtility.SetDirty(point);
+        Debug.Log($"연호 지점 저장: {label} ({point.name}) y {before.y:F2} → {point.position.y:F2} (씬 저장 잊지 말기)");
+    }
+
+    // 모델이 연호(yeono)에서 멀리 떨어져 있을 때 정리 (12-09): 모델 위치·회전을 (0,0,0)으로 되돌리고,
+    //   그만큼 지점들을 옮겨서 화면에 보이는 자리는 그대로 — 지점 = 연호 발 자리가 됨 (소리·나중 작업 기준점이 맞게)
+    //   예: 녹화 키를 지운 뒤 모델이 (−0.16, −3.33, −4.38)·180° 돌아간 채 남아서, 지점들이 발보다 3.3m 위·4m 옆에 저장됐음
+    [ContextMenu("모델 위치 정리: 지점 = 발 자리, 모델 = 0")]
+    void NormalizeModelOffset()
+    {
+        if (Application.isPlaying) { Debug.Log("연호: 플레이 중이 아닐 때만"); return; }
+        if (previewing) { Debug.Log("연호: 미리보기를 먼저 끝낼 것 (⋮ 자세 미리보기: 끝)"); return; }
+        if (model == null) return;
+        var m = model.transform;
+        Vector3 lp = m.localPosition;
+        Quaternion lr = m.localRotation;
+        if (lp.sqrMagnitude < 1e-6f && Quaternion.Angle(lr, Quaternion.identity) < 0.01f) { Debug.Log("연호: 모델이 이미 (0,0,0) — 할 것 없음"); return; }
+        Vector3 sc = transform.lossyScale;
+        var done = new HashSet<Transform>();
+        foreach (var (point, _, label) in PreviewPoints())
+        {
+            if (point == null || !done.Add(point)) continue;
+            UnityEditor.Undo.RecordObject(point, "연호 모델 위치 정리");
+            Vector3 feet = point.position + point.rotation * Vector3.Scale(sc, lp);   // 그 지점에서 모델(발)이 실제로 있던 자리
+            point.SetPositionAndRotation(feet, point.rotation * lr);
+            UnityEditor.EditorUtility.SetDirty(point);
+        }
+        UnityEditor.Undo.RecordObject(m, "연호 모델 위치 정리");
+        m.localPosition = Vector3.zero;
+        m.localRotation = Quaternion.identity;
+        UnityEditor.EditorUtility.SetDirty(m);
+        Debug.Log($"연호 모델 위치 정리: 지점 {done.Count}개를 발 자리로 옮기고 모델을 (0,0,0)으로 — 화면에 보이는 자리는 그대로 (씬 저장 잊지 말기, Ctrl+Z로 되돌리기 가능)");
+    }
+
+    [ContextMenu("자세 미리보기: 끝 (원래 자리로)")]
+    void PreviewEnd()
+    {
+        if (!previewing) return;
+        UnityEditor.Undo.RecordObject(transform, "연호 자세 미리보기 끝");
+        transform.SetPositionAndRotation(previewHomePos, previewHomeRot);
+        if (previewBones != null)
+            foreach (var (t, p, r, sc) in previewBones)
+                if (t != null) { t.localPosition = p; t.localRotation = r; t.localScale = sc; }
+        if (model != null) model.SetActive(previewModelWasActive);
+        previewing = false;
+        previewIndex = -1;
+        Debug.Log("연호 미리보기 끝 — 원래 자리·자세로 (씬 저장 잊지 말기)");
+    }
+#endif
+
+    // 연호 애니메이터 찾기 — 이 오브젝트(yeono)에 붙였든 모델에 붙였든 (12-09: 유저는 yeono에 붙임 → 예전엔 모델 밑만 봐서 못 찾았음)
+    Animator FindPoseAnimator()
+    {
+        var a = GetComponent<Animator>();
+        if (a == null && model != null) a = model.GetComponentInChildren<Animator>(true);
+        if (a == null) a = GetComponentInChildren<Animator>(true);
+        return a;
+    }
+
+#if UNITY_EDITOR
+    // 자세 애니에 연호(yeono) 자체나 모델(YeonoModel) 자체의 위치·회전 키가 있으면 코드가 정한 자리·방향이 덮어써짐
+    //   (12-09: DownStand·R1Stand·R2Stand에 모델 위치 키(-3.33 아래, 몇 m 옆)·연호 회전 키 → 미리보기에서 "완전 딴판"
+    //    + Write Defaults 때문에 키가 없는 다른 자세에서도 그 값의 기본값을 계속 씀). Animation 창 녹화 중에 모델을 옮기면 생김
+    List<(AnimationClip clip, UnityEditor.EditorCurveBinding b)> FindRootMoveCurves()
+    {
+        var list = new List<(AnimationClip, UnityEditor.EditorCurveBinding)>();
+        var anim = animator != null ? animator : FindPoseAnimator();
+        if (anim == null || anim.runtimeAnimatorController == null) return list;
+        var paths = new HashSet<string>();
+        if (transform == anim.transform || transform.IsChildOf(anim.transform))
+            paths.Add(UnityEditor.AnimationUtility.CalculateTransformPath(transform, anim.transform));
+        if (model != null && (model.transform == anim.transform || model.transform.IsChildOf(anim.transform)))
+            paths.Add(UnityEditor.AnimationUtility.CalculateTransformPath(model.transform, anim.transform));
+        var seen = new HashSet<AnimationClip>();
+        foreach (var c in anim.runtimeAnimatorController.animationClips)
+        {
+            if (c == null || !seen.Add(c)) continue;
+            foreach (var bnd in UnityEditor.AnimationUtility.GetCurveBindings(c))
+            {
+                if (bnd.type != typeof(Transform) || !paths.Contains(bnd.path)) continue;
+                string pn = bnd.propertyName;
+                if (pn.StartsWith("m_LocalPosition") || pn.StartsWith("m_LocalRotation") || pn.StartsWith("localEulerAngles"))
+                    list.Add((c, bnd));
+            }
+        }
+        return list;
+    }
+
+    void WarnRootMoveCurves()
+    {
+        var found = FindRootMoveCurves();
+        if (found.Count == 0) return;
+        var names = new HashSet<string>();
+        foreach (var (c, _) in found) names.Add(c.name);
+        Debug.LogWarning($"연호 자세 애니 {string.Join(", ", names)}에 연호/모델 자체의 위치·회전 키가 있음 — 방 자리·방향이 덮어써짐. " +
+                         "Yeonho ⋮ \"자세 애니에서 연호·모델 위치·회전 키 지우기\"로 지울 것 (뼈 자세는 그대로)");
+    }
+
+    [ContextMenu("자세 애니에서 연호·모델 위치·회전 키 지우기")]
+    void RemoveRootMoveCurves()
+    {
+        var found = FindRootMoveCurves();
+        if (found.Count == 0) { Debug.Log("연호 자세 애니: 지울 위치·회전 키 없음"); return; }
+        var names = new HashSet<string>();
+        foreach (var (c, bnd) in found)
+        {
+            UnityEditor.Undo.RecordObject(c, "연호 자세 애니 위치·회전 키 지우기");
+            UnityEditor.AnimationUtility.SetEditorCurve(c, bnd, null);
+            UnityEditor.EditorUtility.SetDirty(c);
+            names.Add(c.name);
+        }
+        UnityEditor.AssetDatabase.SaveAssets();
+        Debug.Log($"연호 자세 애니 위치·회전 키 {found.Count}줄 지움 — {string.Join(", ", names)} (뼈 자세는 그대로, 자리는 미리보기로 맞출 것)");
+    }
+#endif
+
+    // ================= 자세 (12-09 유저 B안 — 현승 nodePoses와 같은 방식) =================
+    // 1프레임 자세 애니를 애니메이터 상태로 → 바로 그 상태로 (전환선 필요 없음). 비우면 Default Pose, 이름이 틀리면 한 번만 경고
+    void PlayPose(string pose)
+    {
+        if (string.IsNullOrEmpty(pose)) pose = defaultPose;
+        if (animator == null) animator = FindPoseAnimator();
+        if (animator == null || string.IsNullOrEmpty(pose) || !animator.isActiveAndEnabled) return;
+        int hash = Animator.StringToHash(pose);
+        if (!animator.HasState(0, hash))
+        {
+            if (warnedPoses.Add(pose))
+                Debug.LogWarning($"연호 자세: 애니메이터에 '{pose}' 상태가 없음 — 방 Pose / Default·Window Front·Peek Pose 이름을 컨트롤러 상태 이름과 똑같이 (대소문자도)");
+            return;
+        }
+        animator.Play(hash, 0, 0f);
     }
 
     void SetStatus(string s)

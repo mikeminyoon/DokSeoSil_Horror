@@ -101,6 +101,13 @@ public class JumpscareDirector : MonoBehaviour
     const float MaxStep = 1f / 30f;
     private float worstFrame = 0f;
 
+    // 렉 찾기 (12-08 — 숨기기 방식을 바꿔도 매번 0.33초라 원인 추적용): 긴 프레임이 오면 "그 직전 프레임에 무슨 단계였나"를 로그로
+    //   (긴 프레임 = 직전 프레임의 일이 오래 걸린 것). 0.1초 넘는 프레임만 찍음 — 평소엔 조용함
+    private string lastStepLabel = "";
+    private string stepNote = null;         // 이번 프레임에 특별히 한 일 (시작·잔상 시작)
+    private float lastRealTime = 0f;
+    private readonly System.Diagnostics.Stopwatch sw = new System.Diagnostics.Stopwatch();
+
     private RenderTexture snap;
     private Canvas afterCanvas;
     private RawImage afterImg;
@@ -188,6 +195,9 @@ public class JumpscareDirector : MonoBehaviour
             return true;
         }
 
+        sw.Restart();
+        stepNote = lastStepLabel = "시작(Play — 귀신 보이기·자세 계산)";
+        lastRealTime = Time.realtimeSinceStartup;
         cur = a;
         if (a.lethal) expectingLethal = false;   // 예고했던 즉사가 시작됨
         worstFrame = 0f;
@@ -243,7 +253,7 @@ public class JumpscareDirector : MonoBehaviour
         if (a.codeLunge && toHead.magnitude > a.endDistance)
             lungeTo += (camPos + camFwd * a.endDistance + Vector3.up * a.endHeightOffset) - headEnd;
 
-        Debug.Log($"★ 점프스케어 — {a.ghostId}{(a.lethal ? " (즉사)" : "")}{(inPlace ? " [전기실 모드]" : "")} — 애니 {a.ClipName}");
+        Debug.Log($"★ 점프스케어 — {a.ghostId}{(a.lethal ? " (즉사)" : "")}{(inPlace ? " [전기실 모드]" : "")} — 애니 {a.ClipName} (준비 {sw.Elapsed.TotalMilliseconds:F0}ms)");
         if (!a.turnCamera)   // 안 돌리더라도 카메라는 제자리(의자 / 방 자리)로
         {
             if (inPlace) cam.transform.SetPositionAndRotation(homeWorldPos, lookWorldRot);
@@ -300,6 +310,8 @@ public class JumpscareDirector : MonoBehaviour
     {
         if (phase == Phase.Idle || cur == null) return;
         worstFrame = Mathf.Max(worstFrame, Time.deltaTime);
+        float real = Time.realtimeSinceStartup - lastRealTime;
+        if (real > 0.1f) Debug.Log($"렉 프레임 {real:F2}초 — 직전 프레임: {lastStepLabel} (지금 단계 {phase}, 단계 시간 {t:F2}초)");
         float dt = Mathf.Min(Time.deltaTime, MaxStep);   // 렉 프레임이 와도 연출은 건너뛰지 않음
         t += dt;
 
@@ -404,6 +416,10 @@ public class JumpscareDirector : MonoBehaviour
                 }
                 break;
         }
+        // 이번 프레임에 한 일 (다음 프레임이 길면 이게 원인) — 잔상 시작은 BeginAfterimage가 직접 적음
+        lastStepLabel = stepNote ?? phase.ToString();
+        stepNote = null;
+        lastRealTime = Time.realtimeSinceStartup;
     }
 
     // ③ 덮친 순간 화면을 복사해서 덮어둠 → 귀신은 치움 (원작 팬텀 잔상)
@@ -415,6 +431,7 @@ public class JumpscareDirector : MonoBehaviour
             cam.transform.localPosition = camHomePos;
             cam.transform.localRotation = camHomeRot;
         }
+        sw.Restart();
         BuildAfterUI();
         var src = cam.targetTexture;
         if (src != null)
@@ -432,7 +449,11 @@ public class JumpscareDirector : MonoBehaviour
         phase = Phase.AfterHold;
         t = 0f;
         ShowAfter(1f);
+        float capMs = (float)sw.Elapsed.TotalMilliseconds;
         FireTransition();   // 반전되는 순간 = 하드컷 = 화면 전환
+        float allMs = (float)sw.Elapsed.TotalMilliseconds;
+        if (allMs > 30f) Debug.Log($"잔상 시작이 오래 걸림 — 캡처 {capMs:F0}ms / 화면 전환 신호(다른 귀신 반응) {allMs - capMs:F0}ms");
+        stepNote = "잔상 시작(화면 캡처 + 화면 전환 신호)";
     }
 
     // 잔상 보이기 (alpha 0~1) — 색 반전은 셰이더가
