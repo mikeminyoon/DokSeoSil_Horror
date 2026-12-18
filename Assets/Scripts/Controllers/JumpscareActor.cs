@@ -25,6 +25,11 @@ public class JumpscareActor : MonoBehaviour
     [Header("갑툭튀 (Style = PopUp일 때만)")]
     [Tooltip("갑툭튀 때 카메라 자리·방향 (빈 오브젝트 — 이 정해진 각도로 봄)\n비우면 전기실은 방 자리(Room View) 정면, 관리실은 의자 자리")]
     public Transform popView;
+    [Tooltip("갑툭튀 시점 = 의자에서 정면 구역(창문 쪽)을 보는 시점 — Pop View를 따로 안 만들어도 됨 (12-11 연호 관리실 안)\n" +
+             "켜면 Pop View는 무시. 어느 구역을 보고 있었든 정면으로 확 돌아온 뒤 애니메이션")]
+    public bool popToFrontZone = false;
+    [Tooltip("정면 구역 번호 (ViewController 구역 — 1 = 가운데/창문)")]
+    public int frontZone = 1;
     [Tooltip("화면이 확 내려지는 시간(초) — 보던 데서 Pop View로")]
     public float dropTime = 0.12f;
     [Tooltip("내려진 뒤 나타나기까지(초) — 적막 한 박자")]
@@ -113,6 +118,13 @@ public class JumpscareActor : MonoBehaviour
     public UnityEngine.Video.VideoClip staticVideo;
     [Tooltip("즉사: 코드 스태틱이 나오는 시간(초) — Static Video가 비어 있을 때만. 영상이 있으면 영상이 끝날 때까지")]
     public float lethalStatic = 0.9f;
+
+    [Header("검은 배경 (12-09 방전 연호 — 프레디 1식)")]
+    [Tooltip("점프스케어 동안 배경을 완전 검게 — 이 귀신만 그림 (관리실·벽·조명 다 안 보임). 방전 연호는 코드가 항상 켬")]
+    public bool blackBackground = false;
+    [Tooltip("검은 배경일 때 이 귀신을 잠깐 옮겨 둘 렌더 레이어 번호 (아무도 안 쓰는 레이어 — 31)")]
+    public int soloLayer = 31;
+    private (GameObject go, int layer)[] savedLayers;
 
     const float TooCloseToCamera = 0.6f;    // Look Target이 카메라에서 이보다 가까우면 얼굴이 아니라고 보고 무시
 
@@ -418,6 +430,23 @@ public class JumpscareActor : MonoBehaviour
     // 덮칠 때 쓰는 애니 이름 (로그용)
     public string ClipName => clip != null ? clip.name : "(애니 없음)";
 
+    // 검은 배경용: 이 귀신(자식 전부)을 soloLayer로 잠깐 옮김 / 원래대로 (카메라가 그 레이어만 그리게)
+    public void SetSoloLayer(bool on)
+    {
+        if (on)
+        {
+            if (savedLayers != null) return;
+            var ts = GetComponentsInChildren<Transform>(true);
+            savedLayers = new (GameObject, int)[ts.Length];
+            for (int i = 0; i < ts.Length; i++) { savedLayers[i] = (ts[i].gameObject, ts[i].gameObject.layer); ts[i].gameObject.layer = soloLayer; }
+        }
+        else if (savedLayers != null)
+        {
+            foreach (var (go, layer) in savedLayers) if (go != null) go.layer = layer;
+            savedLayers = null;
+        }
+    }
+
     // 씬에 놓은 자리·방향 (덮치기 시작하는 곳)
     public Vector3 HomePosition => homePos;
     public Quaternion HomeRotation => homeRot;
@@ -445,6 +474,8 @@ public class JumpscareActor : MonoBehaviour
         // 전기실 귀신(윤석)이면 전기실 즉사로 (관리실 기준으로 돌리면 카메라가 관리실로 끌려가고, 즉사라 화면이 안 풀림)
         var br = FindAnyObjectByType<BreakerRoom>();
         if (br != null && br.jumpscareActor == this) { br.TestKill(); return; }
+        // 즉사(Lethal)면 진짜 죽을 때처럼 GAME OVER도 냄 — 안 그러면 스태틱 영상 뒤에 GAME OVER 화면으로 안 넘어감 (12-11 연호 테스트)
+        if (lethal && GameManager.Instance != null) GameManager.Instance.GameOver($"테스트 — {ghostId}");
         JumpscareDirector.GetOrCreate().Play(this);
     }
 }

@@ -140,6 +140,19 @@ public class Yeonho : MonoBehaviour
     public MonitorDisplay monitor;
     public ScreenTransitionDetector transitionDetector;
     public JumpscareOverlay jumpscare;
+
+    [Header("3D 점프스케어 (12-09 — 즉사 상황별 3개, 끝은 하얗게 → 스태틱 → GAME OVER)")]
+    [Tooltip("관리실 안에서 CCTV·패널을 내렸을 때 / 관리실 안인데 시야 상실 — 갑툭튀 (Ghost Id = Yeonho_Inside). 비우면 이름으로 자동")]
+    public JumpscareActor insideJumpscare;
+    [Tooltip("빼꼼(문간)인데 시야 상실(환기 흐려짐·다른 귀신 잔상) — 덮치기 (Ghost Id = Yeonho_Peek). 비우면 자동")]
+    public JumpscareActor peekJumpscare;
+    [Tooltip("배터리 방전 암전 끝 — 검은 배경에 연호만 갑툭튀, 프레디 1식 (Ghost Id = Yeonho_Window). 검은 배경은 코드가 켬. 비우면 자동")]
+    public JumpscareActor blackoutJumpscare;
+    [Tooltip("방전 즉사를 영상으로 (12-11 유저 A안 — 녹화해 둔 갑툭튀 영상을 화면 가득 한 번 → 하얗게 → 스태틱 → GAME OVER)\n" +
+             "넣으면 위 3D(Yeonho_Window) 대신 이 영상. 비우면 3D 갑툭튀")]
+    public UnityEngine.Video.VideoClip blackoutJumpscareVideo;
+    [Tooltip("방전 영상 뒤 스태틱 영상 — 비우면 Yeonho_Window의 Static Video, 그것도 없으면 코드 스태틱")]
+    public UnityEngine.Video.VideoClip blackoutStaticVideo;
     public AudioSystem audioSystem;
     public YeonhoAggression aggression;   // 흉포 토글 (비어 있으면 자동으로 찾고, 없으면 붙임)
     public YeonhoSounds sounds;           // 임시 소리 (비어 있으면 자동으로 찾고, 없으면 붙임)
@@ -211,6 +224,9 @@ public class Yeonho : MonoBehaviour
         if (monitor == null) monitor = FindAnyObjectByType<MonitorDisplay>();
         if (transitionDetector == null) transitionDetector = FindAnyObjectByType<ScreenTransitionDetector>();
         if (jumpscare == null) jumpscare = FindAnyObjectByType<JumpscareOverlay>();
+        if (insideJumpscare == null) insideJumpscare = FindJumpscareActor("Yeonho_Inside");
+        if (peekJumpscare == null) peekJumpscare = FindJumpscareActor("Yeonho_Peek");
+        if (blackoutJumpscare == null) blackoutJumpscare = FindJumpscareActor("Yeonho_Window");
         if (audioSystem == null) audioSystem = FindAnyObjectByType<AudioSystem>();
         if (aggression == null) aggression = FindAnyObjectByType<YeonhoAggression>();
         if (aggression == null) aggression = gameObject.AddComponent<YeonhoAggression>();   // 씬에 없으면 기본값으로 붙임
@@ -680,9 +696,74 @@ public class Yeonho : MonoBehaviour
     {
         killPending = false;
         Debug.Log($"☠☠☠ 연호 즉사! ({killReason}) 게임오버");
-        if (jumpscare != null) jumpscare.PlayGameOver();
         if (GameManager.Instance != null)
             GameManager.Instance.GameOver("연호");
+
+        // 3D 점프스케어 (12-09, 구현노트 §15.48): 관리실 안 = 갑툭튀 / 빼꼼 = 문간에서 덮치기.
+        //   게임 속 연호는 숨김 (빼꼼 자리에 서 있던 모습과 점프스케어용이 둘로 안 보이게). 없으면 예전 보라 화면
+        JumpscareActor actor = state == State.Inside ? insideJumpscare : peekJumpscare;
+        if (model != null) model.SetActive(false);
+        if (actor != null)
+        {
+            actor.lethal = true;   // 연호는 언제나 즉사
+            if (JumpscareDirector.GetOrCreate().Play(actor)) return;
+        }
+        if (jumpscare != null) jumpscare.PlayGameOver();
+    }
+
+    // 배터리 방전 암전 끝 (BatteryBlackout가 부름 — 연호가 꺼진 상태여도 됨): 프레디 1식 — 검은 배경에 연호만 갑툭튀
+    //   (12-11) Blackout Jumpscare Video가 있으면 그 영상, 없으면 3D(Yeonho_Window)
+    //   창문앞에 서 있던 게임 속 연호는 숨김. 점프스케어용이 없으면 false (부르는 쪽이 예전 보라 화면)
+    public bool PlayBlackoutJumpscare()
+    {
+        if (model != null) model.SetActive(false);   // (창문 연출은 안 건드림 — 끄면 꺼져 있던 복도 조명이 다시 켜짐)
+        if (blackoutJumpscare == null) blackoutJumpscare = FindJumpscareActor("Yeonho_Window");
+
+        // 영상이 있으면 영상으로 (12-11 유저 — 프레디 1처럼 미리 만든 장면). 끝 설정(하얗게·스태틱)은 3D 연호 것을 빌려 씀
+        if (blackoutJumpscareVideo != null)
+        {
+            var act = blackoutJumpscare;
+            var stat = blackoutStaticVideo != null ? blackoutStaticVideo : (act != null ? act.staticVideo : null);
+            float wf = act != null ? act.whiteFade : 0.18f;
+            float ls = act != null ? act.lethalStatic : 0.9f;
+            if (JumpscareDirector.GetOrCreate().PlayVideoJumpscare(blackoutJumpscareVideo, stat, wf, ls, "연호 (방전 영상)")) return true;
+        }
+        if (blackoutJumpscare == null) return false;
+        blackoutJumpscare.lethal = true;
+        blackoutJumpscare.blackBackground = true;   // 유저 12-09: "배경 검은색에 여노만 뿅"
+        return JumpscareDirector.GetOrCreate().Play(blackoutJumpscare);
+    }
+
+    // ---- 테스트 (플레이 중 ⋮ — 2초 뒤: 메뉴 누른 직후 편집기 렉을 피하려고) ----
+    [ContextMenu("테스트: 2초 뒤 즉사 — 관리실 안 (갑툭튀)")]
+    void TestKillInside() { TestDelayed(nameof(DoTestKillInside)); }
+    [ContextMenu("테스트: 2초 뒤 즉사 — 빼꼼 (문간 덮치기)")]
+    void TestKillPeek() { TestDelayed(nameof(DoTestKillPeek)); }
+    [ContextMenu("테스트: 2초 뒤 즉사 — 방전 (검은 배경)")]
+    void TestKillBlackout() { TestDelayed(nameof(DoTestKillBlackout)); }
+
+    void TestDelayed(string method)
+    {
+        if (!Application.isPlaying) { Debug.Log("플레이 중에 눌러야 함"); return; }
+        Debug.Log("연호: 2초 뒤 즉사 테스트 (그 사이 게임 화면을 클릭해 두기)");
+        Invoke(method, 2f);
+    }
+    void DoTestKillInside() { state = State.Inside; killReason = "테스트 — 관리실 안"; Kill(); }
+    void DoTestKillPeek() { state = State.Peeking; killReason = "테스트 — 빼꼼"; Kill(); }
+    void DoTestKillBlackout()
+    {
+        Debug.Log("☠☠☠ 연호 즉사! (테스트 — 방전) 게임오버");
+        if (GameManager.Instance != null) GameManager.Instance.GameOver("배터리 방전 — 연호 (테스트)");
+        if (!PlayBlackoutJumpscare() && jumpscare != null) jumpscare.PlayGameOver();
+    }
+
+    // 씬에서 Ghost Id로 점프스케어용 연호 찾기 (대소문자·앞뒤 공백 무시, 꺼진 오브젝트도)
+    static JumpscareActor FindJumpscareActor(string id)
+    {
+        string want = id.Trim().ToLowerInvariant();
+        foreach (var act in FindObjectsByType<JumpscareActor>(FindObjectsInactive.Include))
+            if (act.ghostId != null && act.ghostId.Trim().ToLowerInvariant() == want) return act;
+        return null;
     }
 
     // ================= 종 (모니터 종 버튼 → MonitorDisplay.RingBellCurrentRoom → 여기) =================

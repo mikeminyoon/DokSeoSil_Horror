@@ -40,6 +40,19 @@ public class JumpscareDirector : MonoBehaviour
     private bool expectingLethal = false;
     public void ExpectLethal() { expectingLethal = true; }
 
+    // 즉사 끝(하얗게 → 스태틱) 설정 — 보통은 지금 귀신(cur) 값, 영상 갑툭튀면 부른 쪽이 준 값
+    private float endWhiteFade = 0.18f, endLethalStatic = 0.9f;
+    private UnityEngine.Video.VideoClip endStatic;
+    private string endId = "";
+
+    // 영상 갑툭튀 (12-11 방전 연호 — 유저: 따로 녹화한 갑툭튀 영상을 화면 가득 한 번 → 끝나면 하얗게 → 스태틱 → GAME OVER)
+    private bool videoMode = false;
+    private UnityEngine.Video.VideoPlayer scareVideo;
+    private AudioSource scareAudio;
+    private RenderTexture scareRT;
+    private RawImage scareImg;
+    private bool scareDone = false, scareShown = false;
+
     // GAME OVER 화면을 띄워도 되나 (NightFlow가 읽음) — 점프스케어 없음, 또는 즉사 스태틱이 끝난 뒤
     //   스태틱 영상이 있으면 영상이 끝까지 나온 뒤 (12-05 유저 — 영상 끝나기 전에 GAME OVER로 넘어가 버렸음)
     //   영상이 없으면(코드 스태틱) lethalStatic초 뒤
@@ -48,16 +61,16 @@ public class JumpscareDirector : MonoBehaviour
         get
         {
             if (phase == Phase.Idle) return !expectingLethal;   // 즉사 점프스케어가 곧 나올 예정이면 아직 (현승 퍼펫이 달려오는 중)
-            if (phase != Phase.WhiteStatic || cur == null) return false;
-            if (usingVideo) return videoDone || t >= cur.whiteFade + (float)cur.staticVideo.length + 2f;   // 영상이 안 끝나면 안전장치
-            return t >= cur.whiteFade + cur.lethalStatic;
+            if (phase != Phase.WhiteStatic) return false;
+            if (usingVideo) return videoDone || t >= endWhiteFade + (float)endStatic.length + 2f;   // 영상이 안 끝나면 안전장치
+            return t >= endWhiteFade + endLethalStatic;
         }
     }
 
     // 즉사 스태틱 영상이 지금 나오는 중 (NightFlow가 안전장치 시간이 지나도 영상은 끝까지 보여주게)
-    public bool PlayingLethalVideo => phase == Phase.WhiteStatic && usingVideo && !videoDone;
+    public bool PlayingLethalVideo => (phase == Phase.WhiteStatic && usingVideo && !videoDone) || phase == Phase.VideoScare;
 
-    enum Phase { Idle, Turn, Hold, Lunge, Impact, AfterHold, AfterFade, Drop, PopWait, Scream, WhiteStatic }
+    enum Phase { Idle, Turn, Hold, Lunge, Impact, AfterHold, AfterFade, Drop, PopWait, Scream, WhiteStatic, VideoScare }
     private bool popUp = false;   // 갑툭튀(프레디 1식) — 카메라는 월드 자리(homeWorldPos/lookWorldRot)로
     private Phase phase = Phase.Idle;
     private float t = 0f;
@@ -108,6 +121,14 @@ public class JumpscareDirector : MonoBehaviour
     private float lastRealTime = 0f;
     private readonly System.Diagnostics.Stopwatch sw = new System.Diagnostics.Stopwatch();
 
+    // 검은 배경 (12-09 방전 연호): 플레이어 카메라가 이 귀신 레이어만 그림 + 배경 검정. 끝나면(또는 GAME OVER) 원래대로
+    private bool soloOn = false;
+    private JumpscareActor soloActor;
+    private int soloMask;
+    private CameraClearFlags soloClear;
+    private Color soloBg;
+    private readonly System.Collections.Generic.List<(Camera c, int mask)> soloOtherCams = new System.Collections.Generic.List<(Camera, int)>();
+
     private RenderTexture snap;
     private Canvas afterCanvas;
     private RawImage afterImg;
@@ -122,10 +143,12 @@ public class JumpscareDirector : MonoBehaviour
     void OnDestroy()
     {
         if (Instance == this) Instance = null;
+        EndSolo();
         if (snap != null) { snap.Release(); Destroy(snap); }
         if (flashMat != null) Destroy(flashMat);
         if (staticTex != null) Destroy(staticTex);
         if (videoRT != null) { videoRT.Release(); Destroy(videoRT); }
+        if (scareRT != null) { scareRT.Release(); Destroy(scareRT); }
     }
 
     void FindRefs()
@@ -199,7 +222,9 @@ public class JumpscareDirector : MonoBehaviour
         stepNote = lastStepLabel = "시작(Play — 귀신 보이기·자세 계산)";
         lastRealTime = Time.realtimeSinceStartup;
         cur = a;
+        videoMode = false;
         if (a.lethal) expectingLethal = false;   // 예고했던 즉사가 시작됨
+        if (a.blackBackground) BeginSolo(a);     // 배경 검게 — 이 귀신만 (방전 연호)
         worstFrame = 0f;
         inPlace = cameraHome != null;
         if (overlay != null) overlay.BeginExternal();   // 조작 잠금 + 재생 중
@@ -264,6 +289,69 @@ public class JumpscareDirector : MonoBehaviour
         return true;
     }
 
+    // 영상 갑툭튀 (12-11 방전 연호 — 유저 A안): 녹화해 둔 갑툭튀 영상을 화면 가득 한 번 재생(영상 소리 포함)
+    //   → 끝나면 다른 즉사처럼 하얗게 → 스태틱(staticClip, 비우면 코드 스태틱) → GAME OVER(NightFlow가 기다림)
+    //   다른 점프스케어 재생 중이면 false (부르는 쪽이 3D/보라 화면으로)
+    public bool PlayVideoJumpscare(UnityEngine.Video.VideoClip clip, UnityEngine.Video.VideoClip staticClip, float whiteFade, float lethalStatic, string id)
+    {
+        if (clip == null || phase != Phase.Idle) return false;
+        FindRefs();
+        if (overlay != null) overlay.BeginExternal();   // 조작 잠금 + 재생 중
+        expectingLethal = false;
+        cur = null;
+        videoMode = true;
+        endWhiteFade = whiteFade; endLethalStatic = lethalStatic; endStatic = staticClip; endId = id;
+        if (cam != null) baseFov = cam.fieldOfView;
+        if (staticClip != null) PrepareVideo(staticClip);   // 끝날 때 바로 나오게 미리 준비
+
+        BuildAfterUI();
+        afterImg.enabled = false;
+        staticImg.enabled = false;
+        whiteImg.enabled = false;
+        if (scareImg == null)
+        {
+            scareImg = NewRaw(afterCanvas.transform, "ScareVideo");
+            scareImg.transform.SetSiblingIndex(whiteImg.transform.GetSiblingIndex());   // 하얀 화면 밑
+        }
+        scareImg.texture = null;
+        scareImg.color = Color.black;   // 첫 장면이 나올 때까지 검은 화면
+        scareImg.enabled = true;
+        afterCanvas.enabled = true;
+
+        if (scareVideo == null)
+        {
+            scareVideo = gameObject.AddComponent<UnityEngine.Video.VideoPlayer>();
+            scareVideo.playOnAwake = false;
+            scareVideo.isLooping = false;
+            scareVideo.renderMode = UnityEngine.Video.VideoRenderMode.RenderTexture;
+            scareVideo.loopPointReached += _ => scareDone = true;
+            scareAudio = gameObject.AddComponent<AudioSource>();
+            scareAudio.playOnAwake = false;
+        }
+        if (scareVideo.clip != clip)
+        {
+            scareVideo.Stop();
+            scareVideo.clip = clip;
+            if (scareRT != null) { scareRT.Release(); Destroy(scareRT); }
+            scareRT = new RenderTexture(Mathf.Max(16, (int)clip.width), Mathf.Max(16, (int)clip.height), 0) { name = "JumpscareScareVideo (자동)" };
+            scareVideo.targetTexture = scareRT;
+            scareVideo.audioOutputMode = UnityEngine.Video.VideoAudioOutputMode.AudioSource;
+            scareVideo.controlledAudioTrackCount = 1;
+            scareVideo.EnableAudioTrack(0, clip.audioTrackCount > 0);
+            scareVideo.SetTargetAudioSource(0, scareAudio);
+        }
+        scareDone = false;
+        scareShown = false;
+        scareVideo.time = 0;
+        scareVideo.Play();
+        phase = Phase.VideoScare;
+        t = 0f;
+        stepNote = lastStepLabel = "영상 갑툭튀 시작";
+        lastRealTime = Time.realtimeSinceStartup;
+        Debug.Log($"★ 점프스케어(영상) — {id} ({clip.name}, {clip.length:F1}초) → 하얗게 → 스태틱 → GAME OVER");
+        return true;
+    }
+
     // 갑툭튀(프레디 1식, 12-04 윤석): ① 화면이 확 내려짐(지금 보던 데 → 정해진 시점, dropTime) ② 적막 한 박자(popDelay)
     //   ③ 씬에 놓은 자리에 툭 나타나 애니메이션(발작 — 길이 = 애니 길이 또는 Lunge Time), 카메라는 그 시점 고정 + 떨림
     //   ④ 덮친 화면 → 잔상 (즉사면 멈춤 → 지직)
@@ -271,7 +359,15 @@ public class JumpscareDirector : MonoBehaviour
     {
         fromWorldPos = cam.transform.position;
         fromWorldRot = cam.transform.rotation;
-        if (a.popView != null) { homeWorldPos = a.popView.position; lookWorldRot = a.popView.rotation; }
+        if (a.popToFrontZone && cameraHome == null && view != null && player != null && view.zoneAngles != null && view.zoneAngles.Length > 0)
+        {
+            // 관리실: 의자 자리에서 정면 구역(창문 쪽)을 보는 시점 (12-11 연호 관리실 안 — "정면으로 시야가 돌아오고 애니")
+            GetCamHome();
+            Quaternion front = Quaternion.Euler(0f, view.zoneAngles[Mathf.Clamp(a.frontZone, 0, view.zoneAngles.Length - 1)], 0f);
+            homeWorldPos = player.position + front * camHomePos;
+            lookWorldRot = front * camHomeRot;
+        }
+        else if (a.popView != null) { homeWorldPos = a.popView.position; lookWorldRot = a.popView.rotation; }
         else if (cameraHome != null) { homeWorldPos = cameraHome.position; lookWorldRot = cameraHome.rotation; }
         else
         {
@@ -308,7 +404,7 @@ public class JumpscareDirector : MonoBehaviour
 
     void Update()
     {
-        if (phase == Phase.Idle || cur == null) return;
+        if (phase == Phase.Idle || (cur == null && !videoMode)) return;
         worstFrame = Mathf.Max(worstFrame, Time.deltaTime);
         float real = Time.realtimeSinceStartup - lastRealTime;
         if (real > 0.1f) Debug.Log($"렉 프레임 {real:F2}초 — 직전 프레임: {lastStepLabel} (지금 단계 {phase}, 단계 시간 {t:F2}초)");
@@ -394,9 +490,22 @@ public class JumpscareDirector : MonoBehaviour
                 else BeginAfterimage();               // 비즉사: 덮친 화면 캡처 → 색 반전 잔상
                 break;
 
+            case Phase.VideoScare:   // 영상 갑툭튀: 첫 장면이 나오기 전엔 검은 화면 → 영상 → 끝나면 하얗게 → 스태틱
+                {
+                    if (!scareShown && scareVideo.isPlaying && scareVideo.frame > 0)
+                    {
+                        scareShown = true;
+                        scareImg.texture = scareRT;
+                        scareImg.color = Color.white;
+                    }
+                    double len = scareVideo.clip != null ? scareVideo.clip.length : 0.0;
+                    if (scareDone || t >= len + 2.0) StartWhiteStatic();   // 영상이 안 끝나도 안전장치
+                }
+                break;
+
             case Phase.WhiteStatic:   // 즉사 끝: 하얀색이 아주 빠르게 빠지고 그 뒤로 스태틱 (GAME OVER 흐름이 이어받음)
                 {
-                    float k = Mathf.Clamp01(t / Mathf.Max(0.01f, cur.whiteFade));
+                    float k = Mathf.Clamp01(t / Mathf.Max(0.01f, endWhiteFade));
                     whiteImg.color = new Color(1f, 1f, 1f, 1f - k);
                     whiteImg.enabled = k < 1f;
                     UpdateStatic(dt);
@@ -476,13 +585,16 @@ public class JumpscareDirector : MonoBehaviour
     void StartWhiteStatic()
     {
         BuildAfterUI();
-        cam.fieldOfView = baseFov;
+        if (!videoMode && cur != null) { endWhiteFade = cur.whiteFade; endLethalStatic = cur.lethalStatic; endStatic = cur.staticVideo; endId = cur.ghostId; }
+        if (scareImg != null) scareImg.enabled = false;
+        if (scareVideo != null) scareVideo.Stop();
+        if (cam != null && baseFov > 1f) cam.fieldOfView = baseFov;
         afterImg.enabled = false;
         afterCanvas.enabled = true;
         staticImg.enabled = true;
         whiteImg.enabled = true;
         whiteImg.color = Color.white;
-        usingVideo = cur.staticVideo != null && video != null && video.clip == cur.staticVideo;
+        usingVideo = endStatic != null && video != null && video.clip == endStatic;
         videoDone = false;
         videoShown = false;
         if (usingVideo) { video.time = 0; video.Play(); }   // 처음부터 한 번
@@ -490,12 +602,42 @@ public class JumpscareDirector : MonoBehaviour
         staticTimer = 0f;
         phase = Phase.WhiteStatic;
         t = 0f;
-        Debug.Log($"즉사 — 하얗게 → 스태틱{(usingVideo ? $" (영상 {cur.staticVideo.length:F1}초, 끝나면 GAME OVER)" : " (코드 스태틱 — Static Video 비어 있음)")} — {cur.ghostId}");
+        Debug.Log($"즉사 — 하얗게 → 스태틱{(usingVideo ? $" (영상 {endStatic.length:F1}초, 끝나면 GAME OVER)" : " (코드 스태틱 — Static Video 비어 있음)")} — {endId}");
     }
 
     // GAME OVER 화면이 뜰 때 (NightFlow) — 스태틱 영상·소리 멈춤 (영상 재생기는 게임 일시정지와 상관없이 혼자 돌아감)
+    void BeginSolo(JumpscareActor a)
+    {
+        if (soloOn || cam == null) return;
+        soloOn = true;
+        soloActor = a;
+        a.SetSoloLayer(true);
+        soloMask = cam.cullingMask; soloClear = cam.clearFlags; soloBg = cam.backgroundColor;
+        cam.cullingMask = 1 << a.soloLayer;
+        cam.clearFlags = CameraClearFlags.SolidColor;
+        cam.backgroundColor = Color.black;
+        soloOtherCams.Clear();
+        foreach (var c in cam.GetComponentsInChildren<Camera>(true))   // 패널 글자 카메라 등 — 그 위에 겹쳐 그리지 않게
+            if (c != cam) { soloOtherCams.Add((c, c.cullingMask)); c.cullingMask = 0; }
+        Debug.Log($"검은 배경 — {a.ghostId}만 그림 (레이어 {a.soloLayer})");
+    }
+
+    void EndSolo()
+    {
+        if (!soloOn) return;
+        soloOn = false;
+        if (cam != null) { cam.cullingMask = soloMask; cam.clearFlags = soloClear; cam.backgroundColor = soloBg; }
+        foreach (var (c, mask) in soloOtherCams) if (c != null) c.cullingMask = mask;
+        soloOtherCams.Clear();
+        if (soloActor != null) soloActor.SetSoloLayer(false);
+        soloActor = null;
+    }
+
     public void StopMedia()
     {
+        EndSolo();
+        if (scareVideo != null && scareVideo.isPlaying) scareVideo.Stop();
+        if (scareAudio != null) scareAudio.Stop();
         if (video != null && video.isPlaying) video.Stop();
         if (videoAudio != null) videoAudio.Stop();
     }
@@ -565,6 +707,7 @@ public class JumpscareDirector : MonoBehaviour
     // ④ 끝 — 덮친 쪽 시야 구역에 머묾 → 조작 풀림
     void Finish()
     {
+        EndSolo();
         if (cam != null && baseFov > 1f) cam.fieldOfView = baseFov;   // 혹시 몰라 한 번 더
         if (afterCanvas != null) afterCanvas.enabled = false;
         if (staticImg != null) staticImg.enabled = false;

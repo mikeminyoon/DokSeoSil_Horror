@@ -200,9 +200,11 @@ public class BatteryBlackout : MonoBehaviour
         overlay.alpha = 0f;   // 점프스케어 화면이 덮개 밑에 깔리지 않게 치움
 
         Debug.Log("☠☠☠ 방전 암전 — 연호 강림! 게임오버");
-        var jumpscare = FindAnyObjectByType<JumpscareOverlay>();
-        if (jumpscare != null) jumpscare.PlayGameOver();
         if (GameManager.Instance != null) GameManager.Instance.GameOver("배터리 방전 — 연호");
+        // 3D 점프스케어 (12-09 유저 — 프레디 1식): 검은 배경에 연호만 갑툭튀 → 하얗게 → 스태틱 → GAME OVER
+        if (yeonho != null && yeonho.PlayBlackoutJumpscare()) return;
+        var jumpscare = FindAnyObjectByType<JumpscareOverlay>();
+        if (jumpscare != null) jumpscare.PlayGameOver();   // 점프스케어용 연호가 없으면 예전 보라 화면
     }
 
     // === 6시 생존 ===
