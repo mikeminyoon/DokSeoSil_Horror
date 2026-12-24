@@ -167,6 +167,7 @@ public class Hyunsoong : MonoBehaviour
     [Tooltip("달리는 동안 몸을 이만큼(도) 더 돌림 — 달리기 애니가 비스듬하면 조절 (걷기의 Walk Yaw Offset처럼). 음수 = 왼쪽")]
     public float puppetRunYawOffset = 0f;
     private bool puppetRunning = false;    // 퍼펫이 창문 앞을 달려오는 중
+    private bool walkFacing = false;       // 창문 앞을 걷는 중(+ 끝에서 armed) — 방향을 애니메이터보다 나중에 다시 씀 (12-24 문워크)
     private bool strike2Done = false;      // STRIKE2는 한 번만
     private Vector3[] runPoints;           // 달리는 길: 창문 시작 → 창문 끝 (창문 앞에서만 — 유저 12-08)
     private float runTimer, runDuration, runLength;
@@ -378,6 +379,7 @@ public class Hyunsoong : MonoBehaviour
 
     void MoveToNode(int index)
     {
+        walkFacing = false;   // 지점으로 가면 그 지점(자세) 방향
         currentNode = index;
         transform.position = nodes[index].position;
         transform.rotation = nodes[index].rotation;
@@ -565,8 +567,16 @@ public class Hyunsoong : MonoBehaviour
         gazeGauge = 0f;
         walkedTonight = true;
         if (!string.IsNullOrEmpty(walkPose)) PlayPose(walkPose);   // 창문 앞을 걸어서 지나감 (12-05)
-        if (faceWalkDirection && windowStart != null && windowEnd != null)
-            transform.rotation = WalkRotation(transform.rotation);
+        walkFacing = faceWalkDirection && windowStart != null && windowEnd != null;
+        if (walkFacing) transform.rotation = WalkRotation(transform.rotation);
+    }
+
+    // 걷는 방향은 애니메이터가 끝난 뒤에 다시 씀 (12-24 유저 "문워크처럼 반대 방향 보며 걸음"):
+    //   자세 애니(Stand1·Sit 등)가 현승 자체 회전 키를 갖고 있어서, 그 키가 없는 Walk 상태에선
+    //   애니메이터가 회전 기본값(씬에 놓인 방향)을 매 프레임 써 넣음(Write Defaults) → Update에서 돌려 놔도 덮어써졌음
+    void LateUpdate()
+    {
+        if (walkFacing) transform.rotation = WalkRotation(transform.rotation);
     }
 
     // 걷는 방향(창문 시작 → 끝)을 보는 회전 + 걷기 애니 엉덩이 틀어짐 보정 (미리보기도 같이 씀)

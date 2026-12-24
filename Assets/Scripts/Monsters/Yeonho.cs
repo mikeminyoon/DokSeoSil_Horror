@@ -19,7 +19,7 @@ using UnityEngine;
 // [비상 종] 돌아다니는 중이든 창문앞이든 100% 스폰 전으로. 빼꼼부터는 헛방 (유저: A안 + 어디서든).
 // [창문 쪽 3단계 — 원작의 창문 / 문간 / 사무실 안]
 //   창문앞: 도착 순간 임시 숨소리. CCTV엔 안 보이고 창문 너머로만 보임. 화면 전환 상관없음(내려서 확인해도 안전).
-//           windowFrontTime 지나면 빼꼼.
+//           windowFrontTime(밤별 windowFrontTimeByNight) 지나면 빼꼼.
 //   빼꼼:   가만히 있으면 안 죽음. CCTV·패널을 올리면 doorEntryTime 안에 세로복도 종이 먹혀야 함 → 못 하면 관리실 안.
 //           내리면 카운트 초기화. 시야 상실(환기 흐려짐 / 다른 귀신 잔상) = 즉사.
 //   관리실 안: 안 보임. CCTV 내림·패널 닫음(강제 포함) 순간 즉사. 시야 상실도 즉사.
@@ -115,7 +115,12 @@ public class Yeonho : MonoBehaviour
     public int weightStay = 25;
 
     [Header("창문앞 머무르는 시간 (지나면 빼꼼)")]
+    [Tooltip("밤별 창문앞 시간(초) — 인덱스 = 밤 숫자([0]은 안 쓰는 칸). 0이면 아래 Window Front Time\n" +
+             "12-24 유저: 3일 10 / 4일 9 / 5일 7.6 (예전 14.6초는 길어서 빼꼼까지 간 적이 없었음). 2일차 맛보기는 아래 값")]
+    public float[] windowFrontTimeByNight = { 0f, 0f, 0f, 10f, 9f, 7.6f };
+    [Tooltip("밤별 값이 0인 밤(1·2일차 맛보기)의 창문앞 시간")]
     public float windowFrontTime = 6f;
+    float WindowFrontTime { get { float v = GameManager.ByNight(windowFrontTimeByNight); return v > 0f ? v : windowFrontTime; } }
 
     [Header("빼꼼 (문간)")]
     [Tooltip("빼꼼일 때 CCTV·패널을 올리면 이 시간 안에 세로복도 종이 먹혀야 함 — 못 하면 관리실 안으로. 내리면 초기화")]
@@ -612,7 +617,7 @@ public class Yeonho : MonoBehaviour
     void UpdateWindowFront()
     {
         confrontTimer += Time.deltaTime;
-        if (confrontTimer >= windowFrontTime)
+        if (confrontTimer >= WindowFrontTime)
             EnterPeeking();
     }
 
